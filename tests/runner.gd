@@ -2251,7 +2251,21 @@ func _test_windows() -> void:
 	check(fc.size() == fv.size(), "fachada com cor por vertice (paleta)")
 	check((far[20] as PackedVector3Array).size() > 0, "fachada tambem no LOD far")
 	check((sea[20] as PackedVector3Array).is_empty(), "setor de mar sem predios")
-	check((full[5] as PackedVector3Array).is_empty(), "sem surface de vidro separada (virou textura)")
+	# B-84: a surface de vidro deixou de ser "o vidro do predio" (a janela virou
+	# textura da fachada) e passou a levar SO os paineis de luz das lojas. Por
+	# isso ela nao e mais vazia no setor de cidade — o que se garante e que ela e
+	# pequena (uma fracao da fachada), que o setor SEM predio continua sem ela,
+	# e que ela so tem triangulos (2 paineis por loja, 1 quad = 6 vertices).
+	var wv: PackedVector3Array = full[5]
+	var wc: PackedColorArray = full[7]
+	print("  info: paineis de luz das lojas = %d vertices (fachada %d)" % [
+		wv.size(), fv.size()])
+	check(wv.size() % 3 == 0 and wc.size() == wv.size(),
+		"paineis de luz das lojas em triangulos com cor (%d vertices)" % wv.size())
+	check(wv.size() < fv.size(), "luz das lojas e menor que a fachada (%d contra %d)" % [
+		wv.size(), fv.size()])
+	check((sea[5] as PackedVector3Array).is_empty(),
+		"setor sem predio nao tem superficie de luz")
 	var props_ok := true
 	for s in ["poste", "lampadaria", "banco", "lixeira", "carro", "carro_top"]:
 		var sh := PropFactory.shape_for(s, 5.5)

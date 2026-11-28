@@ -207,9 +207,10 @@ de acreditar em qualquer coisa aqui.
   vitrine de padaria, **cruz verde** de farmácia na fachada, mesas e banquetas
   de bar, manequins e arara de loja de roupa, gôndolas e freezer de mercado.
   Dentro de uma loja há **balconista** (NPC parado atrás do balcão, olhando para
-  a rua) e, ao entrar, o HUD diz o **nome do comércio**. Custo: geometria no
-  mesmo desenho do setor (nenhuma chamada nova), e a loja só existe no LOD
-  detalhado — de longe o prédio fica fechado.
+  a rua) e, ao entrar, o HUD diz o **nome do comércio**. Custo: a geometria entra
+  no mesmo desenho do setor e os dois painéis de luz no desenho das janelas —
+  **um** chamado de desenho a mais por setor que tem loja (nenhum no setor sem
+  prédio), e a loja só existe no LOD detalhado — de longe o prédio fica fechado.
 - **Marcações no mapa** (B-84): o radar circular marca as lojas do bairro com a
   **letra do tipo** (P padaria, F farmácia, B bar, L loja, M mercado) na cor da
   placa — a mesma pintada na fachada. Marca também o **hospital** (cruz) e a

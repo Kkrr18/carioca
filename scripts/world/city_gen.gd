@@ -910,8 +910,10 @@ static func shop_wall(gb: GBuf, face: Vector2, inward: Vector2, across: Vector2,
 ## frente na cor da loja, tapete na entrada, planta, quadro, porta dos fundos —
 ## mais o MOBILIARIO DO TIPO: vitrine de padaria, cruz de farmacia na fachada,
 ## mesas e banquetas de bar, manequins e arara de loja de roupa, gondolas e
-## freezer de mercado. Tudo entra no buffer de cor por vertice do setor, entao a
-## loja inteira NAO custa um desenho novo por quadro.
+## freezer de mercado. As pecas entram no buffer de cor por vertice do setor (o
+## mesmo desenho do predio); os PAINEIS DE LUZ sao a unica excecao, e vao para o
+## buffer das janelas porque e ele que acende a noite — um setor com loja ganha
+## UMA chamada de desenho a mais, e o setor sem predio continua com nenhuma.
 static func _add_shop(gb: GBuf, win: GBuf, bx: float, bz: float, w: float, d: float,
 		side: int, bw: float, bd: float, ground_y: float, kind: int) -> void:
 	var face := Vector2.ZERO
