@@ -1902,13 +1902,13 @@ func _test_bone_activities() -> void:
 	# arquivo do autor so existem Idle/Walk/Run. Aqui NAO se mede o movimento
 	# interno do clipe (a mira e uma pose quase parada, e a esquiva e a recarga
 	# COMECAM no repouso de proposito): mede-se a pose no meio, longe do repouso.
-	for kind in BoneAnim.PLAYER_ACTIVITIES:
-		var a: Animation = BoneAnim.build(String(kind), sk0, "Skeleton3D", true)
-		var top := _pose_top(String(kind), 0.5)
-		check(a != null and a.get_track_count() > 10 and top > 0.2,
+	for act_name in BoneAnim.PLAYER_ACTIVITIES:
+		var clip: Animation = BoneAnim.build(String(act_name), sk0, "Skeleton3D", true)
+		var off := _pose_top(String(act_name), 0.5)
+		check(clip != null and clip.get_track_count() > 10 and off > 0.2,
 			"clipe do protagonista '%s': %s, %d trilhas, pose %.2f rad" % [
-				kind, "NULO" if a == null else "montado",
-				-1 if a == null else a.get_track_count(), top])
+				act_name, "NULO" if clip == null else "montado",
+				-1 if clip == null else clip.get_track_count(), off])
 	for need in ["crouch", "roll", "reload"]:
 		check(BoneAnim.PLAYER_ACTIVITIES.has(need),
 			"'%s' esta na lista do protagonista" % need)
