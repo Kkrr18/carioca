@@ -1069,11 +1069,11 @@ static func _shop_furniture(gb: GBuf, face: Vector2, inward: Vector2,
 			# Farmacia: armario branco na parede lateral e a CRUZ VERDE na
 			# fachada, acima da placa — o marco que se ve de longe na rua.
 			var au := deep * 0.55
-			var as := -half + 0.30
-			shop_box(gb, face, inward, across, y0, au, as, 0.90, 0.55, 1.70, 1.80,
+			var asd := -half + 0.30
+			shop_box(gb, face, inward, across, y0, au, asd, 0.90, 0.55, 1.70, 1.80,
 					Color(0.90, 0.91, 0.92))
 			for k in 4:
-				shop_box(gb, face, inward, across, y0, au, as - 0.55 + 0.37 * float(k),
+				shop_box(gb, face, inward, across, y0, au, asd - 0.55 + 0.37 * float(k),
 						0.90 + 0.45 * float(k % 2), 0.50, 0.28, 0.32,
 						Color(0.30, 0.62, 0.86) if k % 2 == 0 else Color(0.86, 0.34, 0.34))
 			shop_box(gb, face, inward, across, y0, 0.10, 0.0, SHOP_H + 1.30,
