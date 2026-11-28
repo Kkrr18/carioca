@@ -282,7 +282,9 @@ func _draw_shops(p: Vector3, yaw: float, sc: float, r: float) -> void:
 		var o2: Vector3 = d2["stand"]
 		var delta := Vector2(o2.x - p.x, o2.z - p.z)
 		var dist2 := delta.length()
-		if dist2 > MAP_METERS:
+		# Fora do alcance do mapa (ou ja na borda do circulo) a loja nao aparece:
+		# a projecao e rotacao + escala, entao `dist2 * sc` e o raio em pixels.
+		if dist2 > MAP_METERS or dist2 * sc > r:
 			continue
 		var col := shop_tint(String(d2.get("name", "")))
 		var c := _center + project(delta, yaw, sc)
