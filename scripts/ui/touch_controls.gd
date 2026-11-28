@@ -36,6 +36,10 @@ static var car_press_s := false
 static var fire_press_s := false
 static var fire_held_s := false
 static var weapon_press_s := false
+## B-83: esquiva (rolamento) e agachar. Sao mecanicas de UM toque — o consumo e
+## do main, como o TROCAR de arma.
+static var roll_press_s := false
+static var crouch_press_s := false
 
 var _stick_index := NONE
 var _stick_origin := Vector2.ZERO
@@ -47,12 +51,18 @@ var _jump_index := NONE
 var _sprint_index := NONE
 var _fire_index := NONE
 var _weapon_index := NONE
+var _roll_index := NONE
+var _crouch_index := NONE
 var _jump_pos := Vector2.ZERO
 var _sprint_pos := Vector2.ZERO
 var _fire_pos := Vector2.ZERO
 var _weapon_pos := Vector2.ZERO
+var _roll_pos := Vector2.ZERO
+var _crouch_pos := Vector2.ZERO
 ## A arma equipada (o main avisa): o botao muda de BATER para ATIRAR.
 var armed := false
+## Agachado (o main avisa): o botao muda de AGACHAR para LEVANTAR.
+var crouched := false
 var _font: Font = null
 var _driving := false
 var car_available := false
@@ -83,6 +93,10 @@ func _layout_buttons() -> void:
 	# Combate (so a pe): BATER/ATIRAR e TROCAR de arma.
 	_fire_pos = Vector2(vs.x - 186.0 * _ui, vs.y - 176.0 * _ui)
 	_weapon_pos = Vector2(vs.x - 292.0 * _ui, vs.y - 110.0 * _ui)
+	# Mecanicas de corpo (B-83): ESQUIVA fecha a coluna do combate e AGACHAR
+	# fica na coluna do PULAR/ENTRAR, onde o polegar ja mora.
+	_roll_pos = Vector2(vs.x - 196.0 * _ui, vs.y - 286.0 * _ui)
+	_crouch_pos = Vector2(vs.x - 86.0 * _ui, vs.y - 350.0 * _ui)
 
 
 func _notification(what: int) -> void:
@@ -95,7 +109,11 @@ func _notification(what: int) -> void:
 		# sempre. Perder o foco solta tudo — o toque recomeca do zero.
 		_stick_index = NONE
 		_look_index = NONE
+		_roll_index = NONE
+		_crouch_index = NONE
 		stick_vec = Vector2.ZERO
+		roll_press_s = false
+		crouch_press_s = false
 		queue_redraw()
 
 
@@ -165,6 +183,28 @@ static func take_weapon_press() -> bool:
 	return out
 
 
+## Consome o toque de ESQUIVA (B-83).
+static func take_roll_press() -> bool:
+	var out := roll_press_s
+	roll_press_s = false
+	return out
+
+
+## Consome o toque de AGACHAR/LEVANTAR (B-83).
+static func take_crouch_press() -> bool:
+	var out := crouch_press_s
+	crouch_press_s = false
+	return out
+
+
+## O main avisa se o corpo esta agachado (muda o rotulo do botao).
+func set_crouched(on: bool) -> void:
+	if crouched == on:
+		return
+	crouched = on
+	queue_redraw()
+
+
 ## O main avisa qual arma esta na mao (muda o rotulo do botao).
 func set_armed(on: bool) -> void:
 	if armed == on:
@@ -204,10 +244,14 @@ func set_driving(on: bool) -> void:
 	fire_press_s = false
 	fire_held_s = false
 	weapon_press_s = false
+	roll_press_s = false
+	crouch_press_s = false
 	_jump_index = NONE
 	_sprint_index = NONE
 	_fire_index = NONE
 	_weapon_index = NONE
+	_roll_index = NONE
+	_crouch_index = NONE
 	queue_redraw()
 
 
@@ -261,6 +305,12 @@ func _touch(index: int, pos: Vector2, pressed: bool) -> void:
 		elif index == _weapon_index:
 			_weapon_index = NONE
 			queue_redraw()
+		elif index == _roll_index:
+			_roll_index = NONE
+			queue_redraw()
+		elif index == _crouch_index:
+			_crouch_index = NONE
+			queue_redraw()
 		return
 
 	var vs := get_viewport_rect().size
@@ -284,6 +334,19 @@ func _touch(index: int, pos: Vector2, pressed: bool) -> void:
 	if not _driving and pos.distance_to(_weapon_pos) < _radius * 1.3:
 		_weapon_index = index
 		weapon_press_s = true
+		queue_redraw()
+		return
+	# Mecanicas de corpo (B-83): ESQUIVA e AGACHAR. Lidos antes de PULAR/CORRER
+	# pelo mesmo motivo do combate — o dedo entre dois botoes nunca deve virar
+	# pulo por engano.
+	if not _driving and pos.distance_to(_roll_pos) < _radius * 1.3:
+		_roll_index = index
+		roll_press_s = true
+		queue_redraw()
+		return
+	if not _driving and pos.distance_to(_crouch_pos) < _radius * 1.3:
+		_crouch_index = index
+		crouch_press_s = true
 		queue_redraw()
 		return
 
@@ -388,6 +451,14 @@ func _draw() -> void:
 		_draw_button(_fire_pos, "ATIRAR" if armed else "BATER",
 			Color(0.95, 0.32, 0.28, 0.55), fire_held_s)
 		_draw_button(_weapon_pos, "TROCAR", Color(0.62, 0.62, 0.68, 0.42), false)
+		# Mecanicas de corpo (B-83): ESQUIVA acende no toque; AGACHAR fica ACESO
+		# enquanto o corpo esta agachado, e o rotulo diz o que o toque vai fazer.
+		_draw_button(_roll_pos, "ESQUIVA", Color(0.55, 0.80, 0.95, 0.50),
+			_roll_index != NONE)
+		_draw_button(_crouch_pos, "LEVANTAR" if crouched else "AGACHAR",
+			Color(0.55, 0.85, 0.45, 0.55) if crouched
+					else Color(0.60, 0.72, 0.55, 0.45),
+			crouched)
 
 
 ## Poligono fechado de retangulo com cantos arredondados (o idioma das píluas

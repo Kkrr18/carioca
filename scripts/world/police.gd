@@ -28,6 +28,10 @@ const DESPAWN_NEAR := 150.0
 const RAM_RADIUS := 3.4
 const SHOOT_RANGE := 30.0
 const LOST_SIGHT := 72.0
+## Agachado (B-83): a policia "ve" o jogador de mais perto (o cerco esfria mais
+## rapido) e o tiro da viatura machuca menos — e a recompensa da furtividade.
+const CROUCH_SIGHT := 0.55
+const CROUCH_HIT := 0.70
 
 ## Carroceria da viatura (assada numa malha so, cor por vertice).
 const BODY_DARK := Color(0.10, 0.11, 0.13)
@@ -228,6 +232,15 @@ func damage_nearest(from: Vector3, dir: Vector3, reach: float, cone: float,
 	return {"hit": true, "killed": false, "pos": pos}
 
 
+## Distancia em que a policia considera o jogador VISTO. Agachado ele some do
+## cerco de mais perto (B-83): e assim que se despista o procurado a pe — o
+## calor esfria enquanto nenhuma viatura o enxerga.
+func sight_range() -> float:
+	if player != null and bool(player.get("crouched")):
+		return LOST_SIGHT * CROUCH_SIGHT
+	return LOST_SIGHT
+
+
 # --- Ciclo ---------------------------------------------------------------------
 
 func update(delta: float, focus: Vector3) -> void:
@@ -235,7 +248,7 @@ func update(delta: float, focus: Vector3) -> void:
 		return
 	_clock += delta
 	_spawn_cool = maxf(0.0, _spawn_cool - delta)
-	_seen = nearest_distance(focus) <= LOST_SIGHT
+	_seen = nearest_distance(focus) <= sight_range()
 	var before := stars
 	heat = Wanted.decay(heat, delta, _seen)
 	stars = Wanted.stars(heat)
@@ -420,7 +433,12 @@ func _step_cops(focus: Vector3, delta: float) -> void:
 			if float(c["shoot_t"]) <= 0.0:
 				c["shoot_t"] = maxf(0.7, 1.5 - 0.14 * float(stars))
 				shot_fired.emit(pos + Vector3(0.0, 1.2, 0.0))
-				player.add_damage(Wanted.cop_damage(stars))
+				# Agachado (B-83): o corpo fica menor atras do que estiver na
+				# frente, entao o tiro da viatura machuca menos.
+				var dmg := Wanted.cop_damage(stars)
+				if bool(player.get("crouched")):
+					dmg *= CROUCH_HIT
+				player.add_damage(dmg)
 
 
 ## Preso: a pe, com viatura perto por tempo suficiente.

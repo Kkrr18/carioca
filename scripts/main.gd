@@ -29,6 +29,8 @@ const Ipanema = preload("res://scripts/game/ipanema.gd")
 const Wanted = preload("res://scripts/game/wanted.gd")
 
 const SPAWN := Vector3(1600.0, 1.2, 100.0)
+## Raio (m) em que um tiro assusta os civis (B-83): a rua toda corre para longe.
+const SHOT_PANIC := 26.0
 
 var world_seed: int = 20260922
 var environment: Environment
@@ -563,6 +565,16 @@ func _process(delta: float) -> void:
 		if touch.take_weapon_press():
 			player.swap_weapon()
 			_notify("Arma: %s" % player.weapon_label())
+		# Mecanicas de corpo (B-83): AGACHAR e ESQUIVA. O agachar e um estado
+		# (o botao diz o que o toque vai fazer); a esquiva e um golpe de um toque.
+		if touch.take_crouch_press():
+			if player.toggle_crouch():
+				_notify("Agachado: voce anda devagar e o cerco esfria mais rapido.")
+			else:
+				_notify("Em pe.")
+		if touch.take_roll_press():
+			player.start_roll()
+		touch.set_crouched(player.crouched)
 		var want_fire: bool = touch.take_fire_press() or TouchControls.fire_held()
 		if want_fire and not car.occupied:
 			_player_fire()
@@ -645,6 +657,9 @@ func _on_hud_action(which: String) -> void:
 			if own_d > Car.PROXIMITY:
 				var side := Vector3(cos(car.rotation.y), 0.0, -sin(car.rotation.y))
 				player.teleport(car.global_position + side * 2.4)
+			# Entrar dirigindo endireita o corpo (B-83): agachado dentro do
+			# carro nao quer dizer nada, e a camera ficaria baixa.
+			player.set_crouch(false)
 			car.toggle_occupant()
 			_notify("Volante no joystick, ACEL acelera, FREIO freia/da re.")
 
@@ -685,10 +700,26 @@ func _player_fire() -> void:
 	var from: Vector3 = player.global_position + Vector3(0.0, 1.25, 0.0)
 	var dir: Vector3 = player.aim_dir()
 	player.consume_fire()
+	# A rua reage (B-83): grito, gente correndo para longe do tiro. Acontece
+	# mesmo quando o tiro nao acerta ninguem — e o que da a sensacao de que a
+	# cidade presta atencao no jogador.
+	if pedestrians != null:
+		pedestrians.scare(from, SHOT_PANIC)
 	var hit: Dictionary = police.damage_nearest(from, dir, float(data["range"]),
 			float(data["cone"]), float(data["damage"]))
 	if hit.is_empty():
+		# De punho, sem viatura na frente: o soco ainda derruba um civil.
+		if not player.armed() and pedestrians != null:
+			var who: Dictionary = pedestrians.punch_nearest(from, dir,
+					float(data["range"]), float(data["cone"]))
+			if not who.is_empty():
+				police.report_crime("agressao")
+			return
 		return
+	if bool(hit.get("killed", false)) and player != null:
+		# Viatura destruida paga municao (B-83): sem isso a pistola viraria
+		# enfeite depois das 12 balas iniciais.
+		player.add_ammo(Player.AMMO_PER_COP)
 	police.report_crime("tiro" if player.armed() else "agressao")
 
 
@@ -710,6 +741,7 @@ func _steal_car(info: Dictionary) -> void:
 	car.set_vehicle(String(Traffic.MODEL_PATHS[mi]), spec, length)
 	if police != null:
 		police.report_crime("carro_tomado")
+	player.set_crouch(false)
 	car.toggle_occupant()
 	_notify("Carro tomado: %s" % String(spec.get("name", "carro")))
 

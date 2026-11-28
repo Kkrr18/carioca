@@ -42,6 +42,7 @@ const KIND_WAIT := 1     # parado no canto esperando o sinal abrir
 const KIND_CROSS := 2    # atravessando a rua
 const KIND_IDLE := 3     # parado (celular, conversa, olhando o mar)
 const KIND_SHOP := 4     # balconista dentro de uma loja (B-66)
+const KIND_FLEE := 5     # correndo de um susto: tiro ou soco (B-83)
 
 const MODE_BLOCK := 0    # calcada em volta da quadra
 const MODE_BEACH := 1    # areia e calcadao
@@ -55,6 +56,10 @@ const WALK_MAX := 1.55
 const JOG_SPEED := 2.70         # quem esta correndo na orla
 const JOG_CHANCE := 0.12
 const RUN_PANIC := 2.30         # multiplicador ao ver carro em cima
+## Fuga (B-83): com que velocidade a pessoa corre de um tiro e por quanto tempo
+## (depois disso ela volta a rotina — a cidade nao fica em panico para sempre).
+const FLEE_SPEED := 4.90
+const FLEE_TIME := 4.0
 const RESPAWN_NEAR := 12.0      # ao voltar para perto do jogador: de 12 a...
 const RESPAWN_FAR := 110.0      # ...110 m (fora do susto, dentro do mundo)
 const CROSS_CHANCE := 0.35
@@ -317,6 +322,10 @@ static func spawn_ped(seed_value: int, index: int) -> Dictionary:
 		"down_until": -1.0,
 		"gesture_until": -1.0,
 		"gesture_next": rng.randf_range(4.0, 12.0),
+		# B-83: panico — corre para longe do ponto onde houve tiro/soco ate
+		# `flee_until`. Quem nao foi apavorado tem -1 (nunca).
+		"flee_until": -1.0,
+		"flee_from": Vector2.ZERO,
 		# B-82: atividade que ele faz quando PARA ("" = so fica parado).
 		"activity": "",
 		# Os primeiros SHOPKEEPERS viram balconistas quando ha loja perto.
@@ -708,6 +717,29 @@ static func car_hit(car_pos: Vector3, car_speed: float, ped_pos: Vector2) -> boo
 	return Vector2(car_pos.x - ped_pos.x, car_pos.z - ped_pos.y).length() < HIT_RADIUS
 
 
+## Direcao da fuga: para LONGE de quem atirou/bateu (B-83). Puro: em cima do
+## agressor (distancia zero) nao existe "para longe", e ele sai para o lado.
+static func flee_dir(pos: Vector2, from: Vector2) -> Vector2:
+	var away := pos - from
+	if away.length_squared() < 0.000001:
+		return Vector2(1.0, 0.0)
+	return away.normalized()
+
+
+## O golpe do jogador alcanca este ponto? Cone no plano XZ, com alcance em
+## metros e abertura em radianos — a mesma conta do tiro na viatura. Puro.
+static func cone_hit(from: Vector3, dir: Vector3, reach: float, cone: float,
+		point: Vector3) -> bool:
+	var d := Vector3(point.x - from.x, 0.0, point.z - from.z)
+	var dist := d.length()
+	if dist < 0.05 or dist > reach:
+		return false
+	var flat := Vector3(dir.x, 0.0, dir.z)
+	if flat.length() < 0.01:
+		return true
+	return d.normalized().dot(flat.normalized()) >= cos(cone)
+
+
 ## Qual animacao o pedestre toca AGORA, em papeis: "down" (no chao), a ATIVIDADE
 ## dele ("phone", "talk", "sit", "work", "wait", "wave"...), "gesture", "run",
 ## "walk" ou "idle". Puro e testado: e aqui que se decide a vida dele, nao no
@@ -1047,6 +1079,68 @@ func update(delta: float, focus: Vector3 = Vector3.ZERO, player_pos: Vector3 = V
 	_write_shadows()
 
 
+## Apavora quem esta a `radius` metros de `at` (B-83): a rua corre para longe
+## de onde houve o tiro ou o soco. Devolve quantas pessoas entraram em panico —
+## o main usa o numero para saber que a cidade reagiu. Balconista nao abandona o
+## balcao (ele nao esta na rua).
+func scare(at: Vector3, radius: float, secs: float = FLEE_TIME) -> int:
+	var from := Vector2(at.x, at.z)
+	var r := maxf(1.0, radius)
+	var n := 0
+	for p in peds:
+		if int(p["kind"]) == KIND_SHOP:
+			continue
+		var pos: Vector2 = p["pos"]
+		if Vector2(pos.x - from.x, pos.y - from.y).length() > r:
+			continue
+		p["flee_from"] = from
+		p["flee_until"] = _clock + maxf(0.5, secs)
+		p["kind"] = KIND_FLEE
+		p["activity"] = ""
+		p["gesture_until"] = -1.0
+		p["wait"] = 0.0
+		n += 1
+	return n
+
+
+## O golpe do jogador acerta o civil mais proximo dentro do cone e derruba ele
+## (B-83). Devolve {} quando nao ha ninguem na frente, ou
+## {"hit": true, "pos": Vector3, "index": int}.
+func punch_nearest(from: Vector3, dir: Vector3, reach: float, cone: float) -> Dictionary:
+	var best := -1
+	var best_d := reach
+	var best_pos := Vector3.ZERO
+	for i in peds.size():
+		# So quem esta em cena (a rua esvazia de madrugada) e nao esta no chao.
+		if i >= _visible:
+			continue
+		var p: Dictionary = peds[i]
+		if int(p["kind"]) == KIND_SHOP:
+			continue
+		if float(p["down_until"]) > _clock:
+			continue
+		var pos: Vector2 = p["pos"]
+		var point := Vector3(pos.x, Cfg.surface_at(pos.x, pos.y), pos.y)
+		if not cone_hit(from, dir, best_d, cone, point):
+			continue
+		var dist := Vector2(point.x - from.x, point.z - from.z).length()
+		if dist > best_d:
+			continue
+		best = i
+		best_d = dist
+		best_pos = point
+	if best < 0:
+		return {}
+	var hit: Dictionary = peds[best]
+	hit["down_until"] = _clock + DOWN_TIME
+	hit["flee_until"] = -1.0
+	hit["gesture_until"] = -1.0
+	hit["activity"] = ""
+	hit["kind"] = KIND_WALK
+	hit["wait"] = 0.0
+	return {"hit": true, "pos": best_pos, "index": best}
+
+
 ## Quem ficou longe demais volta para perto (a cidade nao pode ficar vazia
 ## quando o jogador atravessa a cidade de carro).
 func _follow(focus: Vector3, delta: float) -> void:
@@ -1065,6 +1159,9 @@ func _follow(focus: Vector3, delta: float) -> void:
 ## loja por perto, o balconista vira pedestre comum em vez de ficar perdido.
 func _place_one(p: Dictionary, focus: Vector3) -> void:
 	p["activity"] = ""
+	# Quem volta para perto do jogador nao volta apavorado (B-83): o respawn e o
+	# fim do susto, senao a cidade inteira correria depois de um tiro so.
+	p["flee_until"] = -1.0
 	if bool(p.get("shop", false)) and streamer != null:
 		var spots: Array = streamer.shops_near(focus, RESPAWN_FAR)
 		if not spots.is_empty():
@@ -1093,6 +1190,12 @@ func _step(p: Dictionary, dt: float, player_pos: Vector3, car_pos: Vector3,
 		p["gesture_until"] = -1.0
 		p["kind"] = KIND_WALK
 		p["wait"] = 0.0
+		return
+	# Apavorado (B-83): corre para longe de onde houve o tiro ou o soco. O
+	# panico passa sozinho; quem levou o golpe fica no chao primeiro (o
+	# `down_until` acima e checado antes).
+	if int(p["kind"]) == KIND_FLEE:
+		_step_flee(p, dt)
 		return
 	var kind: int = p["kind"]
 	if kind == KIND_SHOP:
@@ -1161,6 +1264,28 @@ func _dodge(p: Dictionary, player_pos: Vector3) -> void:
 	var away_len := away.length()
 	if away_len < DODGE_RADIUS and away_len > 0.01:
 		p["pos"] = pos + away / away_len * (DODGE_RADIUS - away_len) * 0.5
+
+
+## Fuga (B-83): corre para longe de `flee_from` ate o panico passar. Nao entra
+## na agua: se o rumo da fuga cair no mar, ele vira de lado e segue pela areia.
+func _step_flee(p: Dictionary, dt: float) -> void:
+	if _clock >= float(p["flee_until"]):
+		# Passou o susto: volta a rotina (o proximo canto da quadra).
+		p["flee_until"] = -1.0
+		_next_target(p)
+		return
+	var pos: Vector2 = p["pos"]
+	var from: Vector2 = p["flee_from"]
+	var dir := flee_dir(pos, from)
+	var step := FLEE_SPEED * dt
+	var ahead := pos + dir * step
+	if Cfg.height_at(ahead.x, ahead.y) < Cfg.MIN_WADE_DEPTH:
+		ahead = pos + dir.rotated(PI * 0.5) * step
+	ahead.x = clampf(ahead.x, 12.0, Cfg.WORLD_MAX.x - 12.0)
+	ahead.y = clampf(ahead.y, Cfg.WORLD_MIN.y + 6.0, Cfg.WORLD_MAX.y - 6.0)
+	p["pos"] = ahead
+	p["phase"] = float(p["phase"]) + FLEE_SPEED * dt * 4.2
+	p["yaw"] = lerp_angle(float(p["yaw"]), facing_yaw(dir), minf(1.0, 10.0 * dt))
 
 
 ## Parado no canto esperando o sinal. Quando a via abre, atravessa; se demorar
@@ -1255,7 +1380,10 @@ func _write_models() -> void:
 		var pos: Vector2 = p["pos"]
 		var down := float(p["down_until"]) > _clock
 		var kind: int = p["kind"]
-		var moving := kind == KIND_WALK or kind == KIND_CROSS
+		# Fugir tambem e andar — e correndo (B-83): o clipe e o compasso seguem
+		# a velocidade da FUGA, senao as pernas patinam no chao.
+		var moving := kind == KIND_WALK or kind == KIND_CROSS or kind == KIND_FLEE
+		var sp := FLEE_SPEED if kind == KIND_FLEE else float(p["speed"])
 		# Atividade (B-82): o que a pessoa FAZ parada ali. Esperar o sinal e o
 		# balconista tem atividade propria; quem anda ou esta no chao nao tem.
 		var acts := {}
@@ -1291,7 +1419,7 @@ func _write_models() -> void:
 		# Vida (B-64/B-82): atropelado, na atividade, gesticulando, correndo ou
 		# andando — quem decide e uma funcao pura, e a troca de clipe e SUAVE.
 		var role := clip_for(down, float(p["gesture_until"]) > _clock, moving,
-				float(p["speed"]), _clip_down != "", _clip_gesture != "",
+				sp, _clip_down != "", _clip_gesture != "",
 				_clip_run != "", _walk_anim != "", act)
 		var nm := _clip_name(role, acts)
 		if nm == "":
@@ -1301,7 +1429,7 @@ func _write_models() -> void:
 			ap.speed_scale = 0.0
 			continue
 		var once := role == "gesture"
-		_play_on(ap, nm, clip_pace(role, float(p["speed"])),
+		_play_on(ap, nm, clip_pace(role, sp),
 				BLEND_ONCE if once else BLEND_WALK)
 
 
@@ -1354,7 +1482,7 @@ func _write_boxes() -> void:
 		var y := Cfg.surface_at(pos.x, pos.y)
 		var sc: float = p["scale"]
 		var kind: int = p["kind"]
-		var moving := kind == KIND_WALK or kind == KIND_CROSS
+		var moving := kind == KIND_WALK or kind == KIND_CROSS or kind == KIND_FLEE
 		var ph: float = p["phase"]
 		var swing := sin(ph) * 0.55 if moving else 0.0
 		var bob := absf(sin(ph * 2.0)) * 0.035 * sc if moving else 0.0

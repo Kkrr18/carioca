@@ -223,6 +223,12 @@ static func star_points(c: Vector2, outer: float, inner: float) -> PackedVector2
 	return pts
 
 
+## Municao no formato "pente/reserva" (o "12/36" dos jogos de tiro). Puro e
+## testado: e o unico texto que diz ao jogador se ele precisa recarregar.
+static func ammo_text(mag: int, reserve: int) -> String:
+	return "%d/%d" % [maxi(0, mag), maxi(0, reserve)]
+
+
 # --- API usada pelo main ------------------------------------------------------
 
 func toast(msg: String) -> void:
@@ -292,10 +298,14 @@ func _refresh_texts() -> void:
 	if _rmoney != null:
 		_rmoney.text = "R$ " + money_text(int(player.money))
 	if _rweapon != null:
-		var ammo := ""
-		if int(player.ammo) > 0:
-			ammo = "  %d" % int(player.ammo)
-		_rweapon.text = String(player.weapon_label()) + ammo
+		# B-83: municao virou mecanica (pente + reserva + recarga), entao o HUD
+		# mostra os dois numeros e avisa quando o pente esta trocando.
+		var line := String(player.weapon_label())
+		if bool(player.armed()):
+			line += "  " + ammo_text(int(player.ammo), int(player.reserve))
+			if bool(player.reloading()):
+				line += "  RECARREGANDO"
+		_rweapon.text = line
 	if _rlocation != null:
 		var here: Vector3 = _focus if _has_focus else player.position
 		_rlocation.text = Ipanema.location_line(here.x, here.z)
@@ -339,6 +349,12 @@ func _draw() -> void:
 		var ar := clampf(float(player.armor) / 100.0, 0.0, 1.0)
 		if ar > 0.0:
 			_bar(Rect2(x, y + h + 5.0 * _ui, w * 0.82, h * 0.78), ar, ARMOR_COL)
+		# Recarga (B-83): uma barra fina logo abaixo do painel da arma mostra o
+		# pente voltando. Sem ela o jogador so veria "nao atira" e nao saberia
+		# que o corpo esta ocupado recarregando.
+		if bool(player.reloading()):
+			_bar(Rect2(sz.x - 430.0 * _ui, sz.y - 148.0 * _ui, 240.0 * _ui, 7.0 * _ui),
+					float(player.reload_progress()), ARMOR_COL)
 	# Estrelas de procurado (canto superior direito).
 	var stars := 0
 	if police != null:

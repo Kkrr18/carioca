@@ -95,6 +95,7 @@ func _initialize() -> void:
 	_test_radar()
 	_test_gta_hud_pure()
 	_test_player_combat()
+	_test_player_body_moves()
 	_test_player_model()
 	_test_protagonista_fbx()
 	_test_head_model()
@@ -1896,6 +1897,21 @@ func _test_bone_activities() -> void:
 		check(a != null and nt > 10 and span > 0.02,
 			"clipe '%s': %s, %d trilhas, trilha0 com %d chaves, %.3f rad (%s -> %s), %d ossos" % [
 				kind, "NULO" if a == null else "montado", nt, kc, span, v0, v1, bones.size()])
+	# B-83: as atividades do PROTAGONISTA (soco, mira, pulo, dano e as novas
+	# agachar, esquivar e recarregar) tem de montar clipe e POSAR o corpo — no
+	# arquivo do autor so existem Idle/Walk/Run.
+	for kind in BoneAnim.PLAYER_ACTIVITIES:
+		var a: Animation = BoneAnim.build(String(kind), sk0, "Skeleton3D", true)
+		check(a != null and a.get_track_count() > 10 and _anim_span(a) > 0.02,
+			"clipe do protagonista '%s': %s" % [
+				kind, "NULO" if a == null else "%d trilhas" % a.get_track_count()])
+	for need in ["crouch", "roll", "reload"]:
+		check(BoneAnim.PLAYER_ACTIVITIES.has(need),
+			"'%s' esta na lista do protagonista" % need)
+	check(_pose_top("crouch", 0.0) > 0.5, "agachado dobra as pernas (%.2f rad)" %
+		_pose_top("crouch", 0.0))
+	check(not BoneAnim.cycles("roll") and not BoneAnim.cycles("reload"),
+		"esquiva e recarga tocam uma vez so")
 	# E a pose de cada atividade sai mesmo do repouso (senao o NPC "faria" o
 	# gesto com o corpo reto, que era o defeito).
 	var posed := 0
@@ -2573,3 +2589,135 @@ func _test_player_combat() -> void:
 	check(float(gun["damage"]) > float(fist["damage"]), "a pistola machuca mais")
 	check(bool(gun["ammo"]) and not bool(fist["ammo"]), "so a pistola gasta municao")
 	check(float(fist["cool"]) > float(gun["cool"]), "o punho tem mais espera entre golpes")
+
+
+func _test_player_body_moves() -> void:
+	# B-83: as mecanicas de CORPO — agachar, esquiva e municao com recarga.
+	# O que se prova sem GPU e sem dedo: as regras puras (velocidade, velocidade
+	# do rolamento, a conta do pente) e o estado do jogador de verdade montado
+	# (esquiva com janela de invulnerabilidade, recarga nao dispara, agachado
+	# nao atira o tiro para o lado).
+	check(Player.walk_speed(true, true) == Player.walk_speed(false, true),
+		"agachado nao corre: correr e andar agachado dao a mesma velocidade")
+	check(Player.walk_speed(false, true) < Player.walk_speed(false, false),
+		"agachado e mais lento que em pe (%.2f contra %.2f m/s)" % [
+			Player.walk_speed(false, true), Player.walk_speed(false, false)])
+	check(Player.walk_speed(true, false) > Player.walk_speed(false, false),
+		"correr e mais rapido que andar")
+	check(Player.roll_speed(1.0) < Player.roll_speed(0.0) and Player.roll_speed(1.0) > 0.0,
+		"o rolamento perde embalo em vez de parar de repente")
+	# Pente cheio nao "rouba" bala; pente vazio e reserva curta enchem so o que
+	# cabe; sem reserva nao aparece bala do nada.
+	var full: Array = Player.reload_amount(Player.MAG_SIZE, 36)
+	check(int(full[0]) == Player.MAG_SIZE and int(full[1]) == 36,
+		"pente cheio nao recarrega (12/36 continua 12/36)")
+	var part: Array = Player.reload_amount(4, 36)
+	check(int(part[0]) == Player.MAG_SIZE and int(part[1]) == 28,
+		"pente de 4 com reserva 36 fica 12/28")
+	var short: Array = Player.reload_amount(2, 3)
+	check(int(short[0]) == 5 and int(short[1]) == 0,
+		"reserva curta enche so o que cabe (5/0)")
+	var empty: Array = Player.reload_amount(1, 0)
+	check(int(empty[0]) == 1 and int(empty[1]) == 0, "reserva vazia nao inventa bala")
+	check(GtaHud.ammo_text(12, 36) == "12/36", "HUD mostra pente/reserva")
+	check(GtaHud.ammo_text(-3, -1) == "0/0", "HUD nunca mostra municao negativa")
+
+	# Jogador de verdade, montado como no jogo (o `_ready` constroi o avatar, e
+	# sem avatar o `state()` do save nao teria o que ler).
+	if root == null:
+		known(false, "mecanicas de corpo do jogador (SceneTree.root indisponivel)")
+		return
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var p := Player.new()
+	p.streamer = null
+	holder.add_child(p)
+	if p.camera == null:
+		p._ready()
+	p.teleport(Vector3(1600.0, 0.0, 100.0))
+	check(not p.crouched, "jogador nasce em pe")
+	check(p.toggle_crouch() and p.crouched, "AGACHAR agacha")
+	check(not p.toggle_crouch() and not p.crouched, "AGACHAR de novo levanta")
+	p.set_crouch(true)
+	check(p.crouched, "o main consegue por o corpo agachado")
+	p.set_crouch(false)
+	# Esquiva: comeca, conta o tempo e deixa o corpo invulneravel na janela.
+	check(p.can_roll(), "no chao a esquiva esta liberada")
+	check(p.start_roll(Vector3(1.0, 0.0, 0.0)), "esquiva comeca na direcao pedida")
+	check(p.rolling(), "o corpo fica em rolamento")
+	check(p.rolling_invulnerable(), "a janela de invulnerabilidade esta aberta")
+	var hp := p.health
+	p.add_damage(50.0)
+	check(is_equal_approx(p.health, hp), "durante a esquiva o dano nao entra")
+	check(not p.can_roll(), "nao se esquiva duas vezes seguidas")
+	# Recarga: comeca vazia, termina cheia e nao deixa atirar no meio.
+	p.weapon = "pistola"
+	p.ammo = 0
+	p.reserve = Player.RESERVE_START
+	p._roll_t = 0.0
+	check(not p.can_fire(), "pente vazio nao atira")
+	check(p.start_reload(), "recarga comeca com reserva no bolso")
+	check(p.reloading() and not p.can_fire(), "recarregando nao atira")
+	check(p.reload_progress() >= 0.0 and p.reload_progress() <= 1.0,
+		"a barra da recarga fica entre 0 e 1")
+	p._finish_reload()
+	check(p.ammo == Player.MAG_SIZE, "o pente enche ao fim da recarga (%d)" % p.ammo)
+	check(p.reserve == Player.RESERVE_START - Player.MAG_SIZE,
+		"a reserva paga as balas (%d)" % p.reserve)
+	check(p.can_fire(), "com pente cheio volta a atirar")
+	p.add_ammo(6)
+	check(p.reserve == Player.RESERVE_START - Player.MAG_SIZE + 6,
+		"viatura destruida devolve municao")
+	# Crouch e esquiva saem no save: o estado e transitorio, nao dado do jogo.
+	p.set_crouch(true)
+	p.start_roll()
+	var st: Dictionary = p.state()
+	check(st.has("reserve"), "a reserva entra no save")
+	check(not st.has("crouched"), "o save nao guarda o agachamento (estado transitorio)")
+	holder.free()
+
+	# Pedestre: panico de tiro e soco que derruba (B-83). Monta o modulo — sem
+	# o setup nao ha gente na rua para reagir.
+	check(Pedestrians.flee_dir(Vector2(0.0, 0.0), Vector2(1.0, 0.0)) == Vector2(-1.0, 0.0),
+		"fuga aponta para longe de quem atirou")
+	check(Pedestrians.flee_dir(Vector2(2.0, 2.0), Vector2(2.0, 2.0)) == Vector2(1.0, 0.0),
+		"fuga em cima do agressor sai para o lado (nao divide por zero)")
+	check(Pedestrians.cone_hit(Vector3.ZERO, Vector3(1.0, 0.0, 0.0), 5.0, 0.3,
+			Vector3(3.0, 0.0, 0.0)), "alvo na frente do soco e alcancado")
+	check(not Pedestrians.cone_hit(Vector3.ZERO, Vector3(1.0, 0.0, 0.0), 5.0, 0.3,
+			Vector3(-3.0, 0.0, 0.0)), "alvo atras do soco nao e alcancado")
+	check(not Pedestrians.cone_hit(Vector3.ZERO, Vector3(1.0, 0.0, 0.0), 2.0, 1.0,
+			Vector3(9.0, 0.0, 0.0)), "alvo fora do alcance nao e alcancado")
+	if root == null:
+		known(false, "panico dos pedestres (SceneTree.root indisponivel)")
+		return
+	var peds := Pedestrians.new()
+	root.add_child(peds)
+	peds.setup(777, Vector3(1600.0, 1.2, 100.0))
+	peds.update(0.016, Vector3(1600.0, 1.2, 100.0))
+	var scared := peds.scare(Vector3(1600.0, 1.2, 100.0), 400.0)
+	check(scared > 0, "o tiro assusta quem esta na rua (%d pessoas)" % scared)
+	var fleeing := 0
+	for p2 in peds.peds:
+		if int(p2["kind"]) == Pedestrians.KIND_FLEE:
+			fleeing += 1
+	check(fleeing == scared, "todo mundo que levou o susto esta fugindo (%d)" % fleeing)
+	peds.update(0.2, Vector3(1600.0, 1.2, 100.0))
+	var plus := 0
+	for p3 in peds.peds:
+		if int(p3["kind"]) != Pedestrians.KIND_FLEE:
+			plus += 1
+	check(plus == 0, "ninguem largou a fuga no quadro seguinte")
+	# O soco: um alvo posto 1 m a frente do golpe cai.
+	var spot: Vector2 = peds.peds[0]["pos"]
+	var target := Vector3(spot.x, Cfg.surface_at(spot.x, spot.y), spot.y)
+	var punch := peds.punch_nearest(target - Vector3(1.0, 0.0, 0.0),
+			Vector3(1.0, 0.0, 0.0), 2.6, 0.5)
+	check(not punch.is_empty() and int(punch.get("index", -1)) == 0,
+		"o soco derruba o civil que esta na frente")
+	check(float(peds.peds[0]["down_until"]) > peds._clock,
+		"quem levou o soco fica no chao")
+	var miss := peds.punch_nearest(target + Vector3(3000.0, 0.0, 3000.0),
+			Vector3(1.0, 0.0, 0.0), 2.6, 0.5)
+	check(miss.is_empty(), "soco no vazio nao acerta ninguem")
+	peds.free()

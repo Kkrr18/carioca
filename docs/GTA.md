@@ -20,7 +20,23 @@ iPhone. Ver "O que ainda não existe", no fim.
    em zero, é **WASTED**. Os dois custam dinheiro e voltam você para um ponto
    fixo: delegacia ou hospital.
 5. Fora do campo de visão da polícia o calor esfria e as estrelas apagam.
-6. Missão cumprida, o dinheiro cai na conta e o marcador pula para a próxima.
+   **Agachado** a polícia vê de mais perto (55% do alcance), então o cerco
+   esfria antes — é a mecânica de furtividade a pé.
+6. A rua reage ao jogador: tiro (ou soco no vazio) assusta 26 m em volta e os
+   civis correm para longe por 4 s; o soco derruba o pedestre que estiver na
+   frente e isso conta como agressão.
+7. Missão cumprida, o dinheiro cai na conta e o marcador pula para a próxima.
+
+## Mecânicas de corpo (B-83)
+
+Todas têm pose construída por código em `bone_anim.gd` — o arquivo do autor
+(`PROTAGONISTA.fbx`) só traz Idle/Walk/Run.
+
+| Mecânica | Entrada | Regra pura |
+|---|---|---|
+| Agachar | botão `AGACHAR` / `LEVANTAR` | `Player.walk_speed()` — 1,9 m/s, sem corrida |
+| Esquiva | botão `ESQUIVA` | `Player.roll_speed()` + `can_roll()` (só no chão, 0,45 s de espera) |
+| Recarga | automática / `TROCAR` com pente vazio | `Player.reload_amount()` — pente 12, reserva 36 |
 
 ## Arquivos
 
@@ -74,10 +90,6 @@ iPhone. Ver "O que ainda não existe", no fim.
 
 - **Som de tiro, sirene e motosserra**: nenhum áudio novo. O motor e o impacto
   continuam sendo os únicos sons.
-- **Pedestre reagindo a tiro**: os pedestres desviam e correm de carro, mas não
-  existe "pânico de tiro" nem atropelamento contado como crime.
-- **Combate contra pedestre**: o alvo do combate é a viatura. Mirar em pedestre
-  não faz nada (os pedestres são MultiMesh, sem alvo por indivíduo).
 - **Roubo de carro em movimento**: só com o carro de rua praticamente parado e o
   jogador a pé perto dele.
 - **Medição no aparelho**: o custo das viaturas, do radar e das barras no iPhone

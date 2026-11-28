@@ -30,10 +30,26 @@ de acreditar em qualquer coisa aqui.
   FUGA NA LAGOA, O CARGA) com marcador amarelo no chão, objetivo no HUD, falas
   em legenda, polícia roteirizada e recompensa em dinheiro. O roteiro
   (`scripts/game/missions.gd`) é puro; a cena só executa.
-- **Combate**: punho e pistola (12 balas), mira pela câmera, clarão do cano,
+- **Combate**: punho e pistola, mira pela câmera, clarão do cano,
   dano em viatura e crime registrado. Vida e colete em barras. O corpo tem pose
   de **soco**, de **mira** e de **dano** (B-82, animações construídas por código
   — o modelo do autor não traz nenhuma delas).
+- **Mecânicas de corpo** (B-83), com pose própria cada uma:
+  - **munição de verdade**: pente de 12 + reserva de 36 no bolso. A recarga leva
+    1,15 s (barra no HUD, `RECARREGANDO` no rótulo da arma) e o pente vazio
+    recarrega sozinho se houver reserva. Viatura destruída devolve 12 balas —
+    antes a pistola tinha 12 balas para sempre e a munição não era mecânica;
+  - **AGACHAR** (`AGACHAR`/`LEVANTAR` nos controles): anda a 1,9 m/s, não corre,
+    desce a câmera, e a polícia passa a **enxergar de mais perto** (0,55× do
+    alcance) e a machucar menos no tiro da viatura (0,70×) — é assim que se
+    despista o procurado a pé;
+  - **ESQUIVA**: rolamento curto na direção do joystick (9 m/s caindo para 3,2),
+    com **0,45 s de invulnerabilidade** — a resposta ao tiro da viatura, que hoje
+    é o que mata o jogador a partir de duas estrelas. O corpo **recolhe** no clipe
+    e inclina no modelo (a cambalhota inteira levaria a cabeça pelo chão);
+  - **a rua reage**: um tiro (ou um soco no vazio) assusta 26 m em volta e os
+    civis **correm para longe** por 4 s; o soco de punho derruba o pedestre que
+    estiver na frente — e isso conta como agressão.
 - **Roubo de carro**: `ENTRAR` ao lado de um carro de rua toma o carro — modelo,
   ficha (massa/motor/pneus do SUV, do esportivo ou do táxi) e posição. O carro
   tomado some da rua e volta a circular longe, 30 s depois.

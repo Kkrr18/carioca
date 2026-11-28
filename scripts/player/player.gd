@@ -59,6 +59,34 @@ const WEAPONS := {
 		"ammo": true, "cool": 0.24},
 }
 
+# --- Mecanicas de corpo (B-83) ------------------------------------------------
+## AGACHAR: anda devagar, some do cerco (a policia enxerga menos longe) e leva
+## menos tiro. A camera desce junto, senao o personagem agachado fica com a
+## camera na altura em que a cabeca dele ja nao esta.
+const CROUCH_SPEED := 1.9
+const CROUCH_EYE := 0.95
+## Quanto o corpo DESCE agachado (m). O clipe dobra coxa e canela no quadril, e
+## sem descer o modelo o corpo ficaria "sentado no ar" com os pes fora do chao.
+const CROUCH_DROP := 0.28
+## ESQUIVA: rolamento curto na direcao do joystick, com invulnerabilidade nos
+## primeiros 0,45 s — e a resposta ao tiro da viatura (que e o que mata o
+## jogador a partir de duas estrelas).
+const ROLL_TIME := 0.55
+const ROLL_SPEED := 9.0
+const ROLL_COOL := 0.45
+const ROLL_INVUL := 0.45
+## Altura que o corpo atinge no auge da esquiva (radianos de inclinacao).
+const ROLL_TILT := 1.15
+## RECARGA: pente de 12 dentro da arma e reserva no bolso. A recarga e um
+## momento (1,15 s) em que nao se atira — antes a pistola tinha 12 balas para
+## sempre e a municao nao era mecanica nenhuma.
+const MAG_SIZE := 12
+const RELOAD_TIME := 1.15
+const RESERVE_START := 36
+const RESERVE_MAX := 72
+## Municao recuperada ao destruir uma viatura: o cerco paga a brincadeira.
+const AMMO_PER_COP := 12
+
 # --- Cabeca 3D (B-77) ---------------------------------------------------------
 ## Cabeca de verdade no lugar da cabeca lisa do corpo CC0. O modelo e a cabeca
 ## escaneada de Lee Perry-Smith (CC-BY 3.0, ver data/ATTRIBUTION.md), baixada do
@@ -100,7 +128,22 @@ var max_health := MAX_HEALTH
 var armor := 0.0
 var money := START_MONEY
 var weapon := "punho"
+## Balas DENTRO da arma (o pente). A reserva fica em `reserve`.
 var ammo := 0
+var reserve := RESERVE_START
+## Agachado (B-83): estado do corpo, lido pela policia (cerco) e pelo HUD.
+var crouched := false
+
+var _roll_t := 0.0
+var _roll_cool := 0.0
+var _roll_inv := 0.0
+var _roll_dir := Vector3.ZERO
+var _reload_t := 0.0
+## Ultimo rumo pedido pelo joystick: a esquiva sem direcao usa ele (e o rumo da
+## camera quando o anal e esta solto).
+var _last_wish := Vector3.ZERO
+## Altura do olho suavizada (agachar desce a camera sem corte seco).
+var _eye := EYE_HEIGHT
 
 var _cool := 0.0
 var _push := Vector3.ZERO
@@ -502,6 +545,14 @@ func _physics_process(delta: float) -> void:
 	if not enabled:
 		return
 	_cool = maxf(0.0, _cool - delta)
+	_roll_cool = maxf(0.0, _roll_cool - delta)
+	_roll_inv = maxf(0.0, _roll_inv - delta)
+	# Recarga: o pente so entra quando o tempo fecha (e ai a municao da reserva
+	# muda de lugar). Ficar no meio nunca "quase" recarrega.
+	if _reload_t > 0.0:
+		_reload_t = maxf(0.0, _reload_t - delta)
+		if _reload_t <= 0.0:
+			_finish_reload()
 	if _muzzle_t > 0.0:
 		_muzzle_t -= delta
 		if _muzzle_t <= 0.0 and _muzzle != null:
@@ -544,18 +595,35 @@ func _physics_process(delta: float) -> void:
 	var wish := right * input.x + forward * -input.y
 	if wish.length() > 1.0:
 		wish = wish.normalized()
-	var want_sprint := TouchControls.sprint_held() or Input.is_key_pressed(KEY_SHIFT)
-	var target_speed := RUN_SPEED if want_sprint else WALK_SPEED
+	# Guarda o rumo pedido: a esquiva sem direcao usa ele (ou a camera, se o
+	# analogico estiver solto).
+	_last_wish = wish
+	# Agachado nao corre (B-83): a corrida e o que denuncia o jogador.
+	var want_sprint := (TouchControls.sprint_held() or Input.is_key_pressed(KEY_SHIFT)) \
+			and not crouched
+	var target_speed := walk_speed(want_sprint, crouched)
 	var target := wish * target_speed
 	var accel := ACCEL if _grounded else AIR_ACCEL
 	var hv := Vector2(velocity.x, velocity.z).move_toward(Vector2(target.x, target.z), accel * delta)
+	# Esquiva (B-83): enquanto o rolamento dura, ELE manda no movimento. A
+	# direcao foi travada no inicio do golpe, entao mexer o analogico no meio
+	# nao faz o personagem serpenteear.
+	if _roll_t > 0.0:
+		_roll_t = maxf(0.0, _roll_t - delta)
+		hv = Vector2(_roll_dir.x, _roll_dir.z) * roll_speed(1.0 - _roll_t / ROLL_TIME)
+		if _roll_t <= 0.0:
+			_roll_cool = ROLL_COOL
 	# Empurrao externo (viatura encostando no jogador a pe): some sozinho.
 	hv += Vector2(_push.x, _push.z)
 	_push = _push.move_toward(Vector3.ZERO, 14.0 * delta)
 
 	# --- Pulo / voo (botao PULAR; segurar mantem no ar como "asas" de debug).
 	if TouchControls.jump_pressed() or Input.is_key_pressed(KEY_SPACE):
-		if _grounded:
+		# No meio da esquiva o corpo esta rolando: pular ali dobraria o golpe.
+		if _grounded and _roll_t <= 0.0:
+			# Pular de agachado so ENDIREITA o corpo: agachar e um estado, nao uma
+			# pose que gruda no chao.
+			crouched = false
 			_vy = JUMP_SPEED
 			_grounded = false
 		elif _vy > -1.0 and (TouchControls.jump_held() or Input.is_key_pressed(KEY_SPACE)):
@@ -621,6 +689,18 @@ func _update_anim(hv: Vector2, delta: float) -> void:
 			_play_anim(String(_act["hurt"]), 1.0, ACT_BLEND)
 			_idle_hold()
 			return
+		# Esquiva (B-83): o corpo recolhido do clipe MAIS a inclinacao do modelo
+		# inteiro. Vem antes do soco porque no meio do rolamento nao se atira.
+		if _roll_t > 0.0 and _act.has("roll"):
+			_play_anim(String(_act["roll"]), 1.0, ACT_BLEND)
+			_roll_tilt()
+			return
+		# Recarga (B-83): enquanto o pente troca, a pose e a da recarga — e nao
+		# ha disparo (can_fire recusa).
+		if _reload_t > 0.0 and _act.has("reload"):
+			_play_anim(String(_act["reload"]), 1.0, ACT_BLEND)
+			_idle_hold()
+			return
 		if _fire_t > 0.0 and armed() and _act.has("aim"):
 			_play_anim(String(_act["aim"]), 1.0, ACT_BLEND)
 			_idle_hold()
@@ -637,6 +717,11 @@ func _update_anim(hv: Vector2, delta: float) -> void:
 			# recolhidas no ar sao construidas por codigo.
 			_play_anim(String(_act["jump"]), 1.0, ACT_BLEND)
 			_idle_hold()
+		elif crouched and _act.has("crouch"):
+			# Agachado (B-83): o clipe de agachar SUBSTITUI o passo e a corrida —
+			# agachado nao corre, e o passo normal deixaria o corpo em pe.
+			_play_anim(String(_act["crouch"]), 1.0, ACT_BLEND)
+			_crouch_pose()
 		elif sp > 2.2 and _run_anim != "":
 			# O clipe de corrida cobre ~4,6 m/s no compasso 1.
 			_play_anim(_run_anim, clampf(sp / 4.6, 0.55, 2.0))
@@ -684,12 +769,45 @@ func _idle_sway(delta: float) -> void:
 	_sway += delta
 	var amp := 0.030 if _idle_static else 0.016
 	_model_holder.rotation.y = _model_yaw + sin(_sway * 1.1) * amp
+	# A inclinacao da esquiva (rotation.x) tem de voltar a zero aqui: ela e
+	# escrita por `_roll_tilt` e ninguem mais a limparia.
+	_model_holder.rotation.x = 0.0
 	_model_holder.position.y = sin(_sway * 2.0) * 0.010
 
 
 func _idle_hold() -> void:
 	if _model_holder == null:
 		return
+	_model_holder.rotation.y = _model_yaw
+	_model_holder.rotation.x = 0.0
+	_model_holder.position.y = 0.0
+
+
+## Agachado (B-83): o clipe dobra os joelhos, mas o quadril nao desce no clipe
+## (a trilha de posicao fica presa no repouso), entao o modelo desce por codigo.
+## Sem isso o personagem agachado ficaria com os pés fora do chão.
+func _crouch_pose() -> void:
+	if _model_holder == null:
+		return
+	_model_holder.rotation.y = _model_yaw
+	_model_holder.rotation.x = 0.0
+	_model_holder.position.y = -CROUCH_DROP
+
+
+## Inclinacao do corpo durante a esquiva (B-83): o personagem desce e joga o
+## ombro a frente, e volta a ficar em pe no fim do rolamento. A CAMBALHOTA
+## inteira nao e feita aqui de proposito: girar 360 graus no quadril levaria a
+## cabeca pelo chao (o osso do quadril e o pivo de todo o corpo).
+func _roll_tilt() -> void:
+	if _model_holder == null:
+		return
+	var u := clampf(1.0 - _roll_t / ROLL_TIME, 0.0, 1.0)
+	var amp := ROLL_TILT * sin(PI * u)
+	# O sinal depende da FRENTE do modelo ligado: o PROTAGONISTA.fbx olha para
+	# +Z e inclina com rotacao positiva; o corpo CC0 olha para -Z e precisa da
+	# negativa (mesmo motivo do moonwalk, B-62).
+	var faces_z := absf(_model_yaw) < 0.01
+	_model_holder.rotation.x = amp if faces_z else -amp
 	_model_holder.rotation.y = _model_yaw
 	_model_holder.position.y = 0.0
 
@@ -702,17 +820,30 @@ func describe() -> String:
 	var playing := "parada"
 	if _ap != null and _ap.is_playing():
 		playing = "tocando"
-	return "avatar: %s 1,80 m (%s; idle=%s walk=%s run=%s jump=%s; parado=%s; frente=%.0f°; cabeca=%s %d tris; acoes=%d)" % [
+	# B-83: o corpo diz o que a mecanica esta fazendo — agachado, rolando,
+	# recarregando — porque no Safari nao ha console para perguntar.
+	var body := "agachado" if crouched else "em pe"
+	if _roll_t > 0.0:
+		body = "esquivando"
+	elif _reload_t > 0.0:
+		body = "recarregando"
+	return "avatar: %s 1,80 m (%s; idle=%s walk=%s run=%s jump=%s; parado=%s; frente=%.0f°; cabeca=%s %d tris; acoes=%d; %s, municao %d/%d)" % [
 		_avatar_source, playing, _idle_anim, _walk_anim, _run_anim, _jump_anim,
 		"estatico+balanco" if _idle_static else "animado",
 		rad_to_deg(_model_yaw),
-		"sim" if _head != null else "nao", _head_tris, _act.size()]
+		"sim" if _head != null else "nao", _head_tris, _act.size(),
+		body, ammo, reserve]
 
 
 func _update_camera(delta: float) -> void:
 	if camera == null or camera_rig == null:
 		return
-	var head := global_position + Vector3(0.0, EYE_HEIGHT, 0.0)
+	# Agachar desce a camera junto com o corpo (B-83). A altura e suavizada: o
+	# olho muda de 1,50 m para 0,95 m numas poucas dezenas de quadros, nao num
+	# corte seco.
+	_eye = lerpf(_eye, CROUCH_EYE if crouched else EYE_HEIGHT,
+			clampf(10.0 * delta, 0.0, 1.0))
+	var head := global_position + Vector3(0.0, _eye, 0.0)
 	camera_rig.global_position = head
 	var back := Vector3(sin(cam_yaw) * cos(cam_pitch), -sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
 	var dist := cam_distance
@@ -736,10 +867,112 @@ func alive() -> bool:
 	return health > 0.0
 
 
+# --- Corpo: agachar, esquiva e municao (B-83) ---------------------------------
+
+## Velocidade de caminhada para o estado do corpo. Puro e testado: e esta regra
+## que faz "agachado nao corre" — a corrida e o que denuncia o jogador de longe.
+static func walk_speed(sprinting: bool, is_crouched: bool) -> float:
+	if is_crouched:
+		return CROUCH_SPEED
+	return RUN_SPEED if sprinting else WALK_SPEED
+
+
+## Velocidade do rolamento no instante `u` (0 = comeco, 1 = fim). Decai do pique
+## para um resto de embalo em vez de parar de repente.
+static func roll_speed(u: float) -> float:
+	return ROLL_SPEED * (1.0 - 0.65 * clampf(u, 0.0, 1.0))
+
+
+## Pente e reserva depois de uma recarga: [novo pente, nova reserva]. Puro, e o
+## CI confere o pente cheio, a reserva curta e a reserva vazia (que nao inventa
+## bala).
+static func reload_amount(mag: int, in_reserve: int) -> Array:
+	var need := maxi(0, MAG_SIZE - mag)
+	var take := mini(need, maxi(0, in_reserve))
+	return [mag + take, in_reserve - take]
+
+
+## Alterna agachado/em pe. Devolve o estado NOVO (o main usa para avisar).
+func toggle_crouch() -> bool:
+	set_crouch(not crouched)
+	return crouched
+
+
+func set_crouch(on: bool) -> void:
+	crouched = on
+
+
+func rolling() -> bool:
+	return _roll_t > 0.0
+
+
+## Durante os primeiros ROLL_INVUL segundos da esquiva o corpo nao leva dano: e a
+## janela de resposta ao tiro da viatura (que e o que mata a pe no GTA).
+func rolling_invulnerable() -> bool:
+	return _roll_inv > 0.0
+
+
+func can_roll() -> bool:
+	return _grounded and _roll_t <= 0.0 and _roll_cool <= 0.0 and _reload_t <= 0.0
+
+
+## Comeca a esquiva. `dir` vazio usa o rumo do joystick e, sem joystick, o da
+## camera. Devolve false quando nao da (no ar, recarregando, ou no intervalo
+## entre duas esquivas) — o inimigo do jogador nao e a imprecisao do controle.
+func start_roll(dir: Vector3 = Vector3.ZERO) -> bool:
+	if not can_roll():
+		return false
+	var d := Vector3(dir.x, 0.0, dir.z)
+	if d.length() < 0.1:
+		d = Vector3(_last_wish.x, 0.0, _last_wish.z)
+	if d.length() < 0.1:
+		d = aim_dir()
+	if d.length() < 0.01:
+		return false
+	_roll_dir = d.normalized()
+	_roll_t = ROLL_TIME
+	_roll_inv = ROLL_INVUL
+	crouched = false
+	face_dir(_roll_dir)
+	return true
+
+
+func reloading() -> bool:
+	return _reload_t > 0.0
+
+
+## Quanto da recarga ja foi (0 a 1): a barra do HUD.
+func reload_progress() -> float:
+	return clampf(1.0 - _reload_t / RELOAD_TIME, 0.0, 1.0)
+
+
+## Comeca a recarga: so com pistola na mao, pente incompleto e reserva no bolso.
+func start_reload() -> bool:
+	if not armed() or _reload_t > 0.0 or ammo >= MAG_SIZE or reserve <= 0:
+		return false
+	_reload_t = RELOAD_TIME
+	return true
+
+
+func _finish_reload() -> void:
+	_reload_t = 0.0
+	var st := reload_amount(ammo, reserve)
+	ammo = int(st[0])
+	reserve = int(st[1])
+
+
+## Municao que volta para a reserva (viatura destruida, B-83).
+func add_ammo(rounds: int) -> void:
+	reserve = mini(RESERVE_MAX, reserve + maxi(0, rounds))
+
+
 ## Dano recebido. O colete absorve 75% ate acabar; o resto vai na vida. O sinal
 ## `damaged` faz a tela piscar vermelho; `died` dispara o WASTED no main.
 func add_damage(amount: float) -> void:
 	if amount <= 0.0 or health <= 0.0:
+		return
+	# Esquiva (B-83): nos primeiros instantes do rolamento o golpe nao entra.
+	if _roll_inv > 0.0:
 		return
 	var left := amount
 	if armor > 0.0:
@@ -759,6 +992,13 @@ func revive(hp: float = MAX_HEALTH) -> void:
 	armor = 0.0
 	_cool = 0.0
 	_push = Vector3.ZERO
+	# Volta ao chao de pe, com o pente do jeito que estava: o WASTED nao
+	# devolve a municao gasta (B-83).
+	crouched = false
+	_roll_t = 0.0
+	_roll_cool = 0.0
+	_roll_inv = 0.0
+	_reload_t = 0.0
 
 
 func heal(amount: float) -> void:
@@ -788,19 +1028,22 @@ func armed() -> bool:
 	return weapon == "pistola"
 
 
-## Troca punho <-> pistola (botao TROCAR). A pistola entra com um carregador
-## cheio (12 balas) quando a municao estava zerada.
+## Troca punho <-> pistola (botao TROCAR). Com a pistola na mao e o pente vazio,
+## sacar COMECA A RECARGA: a bala vem da reserva, nao aparece do nada (B-83).
 func swap_weapon() -> void:
 	if weapon == "pistola":
 		weapon = "punho"
+		_reload_t = 0.0
 	else:
 		weapon = "pistola"
 		if ammo <= 0:
-			ammo = 12
+			start_reload()
 
 
 func can_fire() -> bool:
-	if _cool > 0.0:
+	# Recarregando ou no meio da esquiva nao sai tiro: as duas mecanicas custam
+	# alguma coisa (B-83).
+	if _cool > 0.0 or _reload_t > 0.0 or _roll_t > 0.0:
 		return false
 	if armed() and ammo <= 0:
 		return false
@@ -827,6 +1070,10 @@ func consume_fire() -> void:
 	flash_muzzle()
 	# B-82: o golpe tem pose. Com a pistola a mira fica no ar; de punho, o soco.
 	_fire_t = FIRE_HOLD
+	# B-83: o pente vazio recarrega sozinho (havendo reserva), senao o jogador
+	# ficaria apertando ATIRAR sem entender por que o tiro nao sai.
+	if armed() and ammo <= 0 and reserve > 0:
+		start_reload()
 
 
 func flash_muzzle() -> void:
@@ -883,6 +1130,7 @@ func state() -> Dictionary:
 		"money": money,
 		"weapon": weapon,
 		"ammo": ammo,
+		"reserve": reserve,
 	}
 
 
@@ -897,6 +1145,14 @@ func restore(data: Dictionary) -> void:
 	money = maxi(0, int(data.get("money", START_MONEY)))
 	weapon = String(data.get("weapon", "punho"))
 	ammo = maxi(0, int(data.get("ammo", 0)))
+	# Save antigo (sem o campo) entra com a reserva inicial.
+	reserve = clampi(int(data.get("reserve", RESERVE_START)), 0, RESERVE_MAX)
+	# Estado transitorio do corpo nunca vem do save.
+	crouched = false
+	_roll_t = 0.0
+	_roll_cool = 0.0
+	_roll_inv = 0.0
+	_reload_t = 0.0
 	_update_camera(0.0)
 
 

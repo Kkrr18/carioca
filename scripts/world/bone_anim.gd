@@ -43,14 +43,17 @@ const ROLES := ["hips", "spine", "chest", "neck", "head",
 ## Atividades que os NPCs fazem quando parados.
 const NPC_ACTIVITIES := ["phone", "talk", "sea", "work", "wait", "sit", "wave"]
 ## Atividades do protagonista (entram no meio do andar/parar, nao no lugar dele).
-const PLAYER_ACTIVITIES := ["punch", "aim", "jump", "hurt"]
+## B-83: `crouch` (agachar), `roll` (esquiva) e `reload` (troca de pente) sao as
+## poses das mecanicas novas — cada uma existe porque a mecanica existe.
+const PLAYER_ACTIVITIES := ["punch", "aim", "jump", "hurt", "crouch", "roll", "reload"]
 
 const LENGTHS := {
 	"phone": 2.6, "talk": 3.2, "sea": 4.6, "work": 2.2, "wait": 1.8,
 	"sit": 6.0, "wave": 1.4, "punch": 0.45, "aim": 1.4, "jump": 0.7, "hurt": 0.35,
+	"crouch": 1.8, "roll": 0.55, "reload": 1.15,
 }
 ## Clipes que tocam UMA vez e voltam para o repouso (o resto cicla).
-const ONCE := ["punch", "hurt"]
+const ONCE := ["punch", "hurt", "roll", "reload"]
 
 ## Amostras por trilha nos ossos animados. Uma curva de seno cabe em poucas.
 const SAMPLES := 10
@@ -318,6 +321,46 @@ static func pose(kind: String, u: float) -> Dictionary:
 			out["upperarm_r"] = _q(z, 18.0 * a)
 			out["forearm_l"] = _q(x, 30.0 * a)
 			out["forearm_r"] = _q(x, 30.0 * a)
+		"crouch":
+			# Agachado (B-83): joelhos dobrados, tronco a frente e a cabeca
+			# levantada para continuar olhando a rua. Cicla devagar — o corpo
+			# agachado respira em vez de ficar congelado.
+			out["spine"] = _q(x, 17.0 + 1.2 * w)
+			out["chest"] = _q(x, 7.0)
+			out["head"] = _q(x, -16.0 - 0.8 * w)
+			out["thigh_l"] = _q(x, 58.0 + 1.5 * w)
+			out["thigh_r"] = _q(x, 58.0 - 1.5 * w)
+			out["shin_l"] = _q(x, -80.0)
+			out["shin_r"] = _q(x, -80.0)
+			out["upperarm_l"] = _q(x, 30.0)
+			out["upperarm_r"] = _q(x, 30.0)
+			out["forearm_l"] = _q(x, 56.0)
+			out["forearm_r"] = _q(x, 56.0)
+		"roll":
+			# Esquiva (B-83): corpo recolhido — tronco a frente, pernas dobradas
+			# e bracos protegendo o peito. A inclinacao do corpo inteiro vem do
+			# jogador (`_roll_tilt`): girar 360 graus no quadril jogaria a cabeca
+			# pelo chao, entao o clipe so RECOLHE.
+			out["spine"] = _q(x, 44.0 * a)
+			out["chest"] = _q(x, 16.0 * a)
+			out["head"] = _q(x, 20.0 * a)
+			out["thigh_l"] = _q(x, 96.0 * a)
+			out["thigh_r"] = _q(x, 78.0 * a)
+			out["shin_l"] = _q(x, -104.0 * a)
+			out["shin_r"] = _q(x, -92.0 * a)
+			out["upperarm_l"] = _q(x, 56.0 * a)
+			out["upperarm_r"] = _q(x, 56.0 * a)
+			out["forearm_l"] = _q(x, 84.0 * a)
+			out["forearm_r"] = _q(x, 84.0 * a)
+		"reload":
+			# Troca de pente (B-83): a arma baixa um tico, a mao esquerda vai ao
+			# pente e volta, e a cabeca acompanha o gesto.
+			out["spine"] = _q(y, 5.0 * a)
+			out["head"] = _q(x, 13.0 * a)
+			out["upperarm_r"] = _q(x, 40.0 * a)
+			out["forearm_r"] = _q(x, 24.0 * a)
+			out["upperarm_l"] = _q(x, 54.0 * a)
+			out["forearm_l"] = _q(x, 80.0 * a)
 	return out
 
 
