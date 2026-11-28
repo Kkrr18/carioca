@@ -31,6 +31,9 @@ const Wanted = preload("res://scripts/game/wanted.gd")
 const SPAWN := Vector3(1600.0, 1.2, 100.0)
 ## Raio (m) em que um tiro assusta os civis (B-83): a rua toda corre para longe.
 const SHOT_PANIC := 26.0
+## Raio (m) das lojas que entram no mapa (B-84). Um tico maior que o radar
+## (165 m) para o blip da loja chegar na borda quando voce esta saindo dela.
+const SHOP_MAP_RANGE := 190.0
 
 var world_seed: int = 20260922
 var environment: Environment
@@ -56,6 +59,8 @@ var audio = null
 var _audio_note := ""
 ## Nome da loja em que o jogador esta (vazio = na rua). B-66.
 var _shop_here := ""
+## Tempo para reescrever a lista de lojas do radar (s). B-84.
+var _shop_t := 0.0
 
 # --- O "jogo" (policia, missoes e HUD do GTA) --------------------------------
 var police = null
@@ -234,6 +239,9 @@ func _ready() -> void:
 	gta.name = "GtaHud"
 	gta_layer.add_child(gta)
 	gta.setup(player, police, missions)
+	# O radar marca o carro do jogador (B-84): a pe, ele e o blip que mostra
+	# onde o carro ficou.
+	gta.set_car(car)
 	missions.hud = gta
 	gta.debug_toggled.connect(_on_debug_toggled)
 	# A telemetria comeca escondida: a tela e a do jogo. Volta no botao DEV.
@@ -605,6 +613,13 @@ func _process(delta: float) -> void:
 		if car != null and car.occupied:
 			view_yaw = car.rotation.y
 		gta.update_focus(focus, view_yaw)
+		# Lojas no mapa (B-84): a lista vem do streamer (que sabe quais setores
+		# estao carregados) a cada meio segundo — a cada quadro seria uma
+		# varredura de 9 setores por nada.
+		_shop_t = maxf(0.0, _shop_t - delta)
+		if _shop_t <= 0.0 and streamer != null:
+			_shop_t = 0.5
+			gta.set_shops(streamer.shops_near(focus, SHOP_MAP_RANGE))
 	# Estado do som na telemetria: e por esta linha que se sabe, no aparelho, se
 	# o Safari liberou o audio (B-42).
 	if audio != null and hud != null:

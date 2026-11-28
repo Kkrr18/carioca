@@ -38,6 +38,20 @@ Todas têm pose construída por código em `bone_anim.gd` — o arquivo do autor
 | Esquiva | botão `ESQUIVA` | `Player.roll_speed()` + `can_roll()` (só no chão, 0,45 s de espera) |
 | Recarga | automática / `TROCAR` com pente vazio | `Player.reload_amount()` — pente 12, reserva 36 |
 
+## Marcações no mapa (B-84)
+
+| Marca | Quem desenha | Onde mexer |
+|---|---|---|
+| Lojas (letra P/F/B/L/M na cor da placa) | `radar.gd` `_draw_shops` | `SHOP_MARKS` |
+| Hospital (cruz) e delegacia (estrela azul) | `radar.gd` `_draw_places` | `Ipanema.PLACES` |
+| Seu carro (blip branco, a pé) | `radar.gd` `_draw_blips` | — |
+| Missão (losango amarelo) e viaturas (azul) | `radar.gd` `_draw_blips` | — |
+
+A lista de lojas vem do `streamer.shops_near(foco, 190 m)` a cada **meio
+segundo** (`main.gd`), e não a cada quadro: a varredura percorre os 9 setores ao
+redor do jogador. Loja fora do alcance do radar (165 m) não é desenhada; a loja
+mais próxima ganha um anel branco.
+
 ## Arquivos
 
 - `scripts/game/wanted.gd` — **puro**. Calor (0 a 5), estrelas, tabela de

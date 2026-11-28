@@ -4,11 +4,15 @@ extends Control
 ## - O mapa gira com a camera: a frente do jogador e sempre para cima.
 ## - Mar, areia da praia e ruas vem da MESMA grade do city_gen (64 m), entao o
 ##   radar e o chao contam a mesma cidade.
-## - Blips: marcador de missao (amarelo), viaturas (azul piscando) e o jogador
-##   (seta branca no centro). Marcador fora do alcance fica na borda do circulo,
-##   como no GTA.
+## - Blips: as LOJAS do bairro com a letra do tipo e a cor da placa (P padaria,
+##   F farmacia, B bar, L loja, M mercado), o hospital (cruz), a delegacia
+##   (estrela no azul), o marcador de missao (losango amarelo), as viaturas
+##   (azul piscando), o seu carro quando voce esta a pe (blip branco) e o
+##   jogador (seta branca no centro). Marcador fora do alcance fica na borda do
+##   circulo, como no GTA — menos o das lojas: loja so aparece quando esta no
+##   alcance do mapa (senao o circulo viraria uma roda de letras).
 ## - A geometria (rotacao, recorte do circulo e da faixa de areia/mar) e PURA e
-##   testada no CI: `project`, `clip_segment` e `disc_below`.
+##   testada no CI: `project`, `clip_segment`, `disc_below` e `rounded_square`.
 
 const Ipanema = preload("res://scripts/game/ipanema.gd")
 
@@ -22,6 +26,23 @@ const MISSION_COL := Color(1.00, 0.82, 0.16)
 const COP_COL := Color(0.36, 0.62, 1.00)
 const PLAYER_COL := Color(0.96, 0.97, 1.00)
 const RING_COL := Color(0.88, 0.90, 0.94, 0.75)
+## Blip do seu carro quando voce esta a pe.
+const CAR_COL := Color(0.86, 0.93, 1.00)
+## Ponto de saude (o hospital) e de policia (a delegacia): os dois lugares em
+## que o jogo devolve o jogador depois de WASTED/BUSTED.
+const HEALTH_COL := Color(0.96, 0.96, 0.97)
+const HEALTH_CROSS := Color(0.86, 0.16, 0.14)
+const DELEGACIA_COL := Color(0.20, 0.38, 0.80)
+## Letra e cor de cada tipo de loja. O nome vem do city_gen (SHOP_TYPES) e o
+## radar NAO le a cor de la: o mapa tem a sua tabela, entao mudar a placa na rua
+## nao muda o mapa por acidente. Puro e testado.
+const SHOP_MARKS := {
+	"Padaria": ["P", Color(0.92, 0.74, 0.24)],
+	"Farmacia": ["F", Color(0.20, 0.60, 0.36)],
+	"Bar": ["B", Color(0.80, 0.22, 0.18)],
+	"Loja": ["L", Color(0.28, 0.48, 0.76)],
+	"Mercado": ["M", Color(0.96, 0.56, 0.16)],
+}
 
 var player = null
 var police = null
@@ -30,6 +51,12 @@ var runner = null
 var focus_pos := Vector3.ZERO
 var focus_yaw := 0.0
 var has_focus := false
+## Lojas do bairro (as de `streamer.shops_near`): [stand, front, facing, name].
+## O main reescreve a lista a cada meio segundo — nao a cada quadro.
+var shops: Array = []
+## Carro do jogador: quando voce esta a pe ele aparece no mapa (e voce acha
+## onde deixou o carro).
+var car = null
 
 var _ui := 1.0
 var _radius := 90.0
@@ -128,6 +155,38 @@ static func disc_below(t: float, r: float, segments: int = 40) -> PackedVector2A
 	return ordered
 
 
+## Quadrado de cantos arredondados (poligono fechado) centrado em `c`, com
+## metade do lado `h` e canto `cr`. Puro: e o idioma dos blips de loja e de
+## lugar no mapa.
+static func rounded_square(c: Vector2, h: float, cr: float, seg: int = 3) -> PackedVector2Array:
+	var r := clampf(cr, 0.0, maxf(0.0, h))
+	var pts := PackedVector2Array()
+	var dirs: Array[Vector2] = [Vector2(1.0, -1.0), Vector2(1.0, 1.0),
+		Vector2(-1.0, 1.0), Vector2(-1.0, -1.0)]
+	var starts: Array[float] = [-PI * 0.5, 0.0, PI * 0.5, PI]
+	for i in 4:
+		var cc := c + dirs[i] * (h - r)
+		for k in seg + 1:
+			var a := starts[i] + PI * 0.5 * float(k) / float(seg)
+			pts.append(cc + Vector2(cos(a), sin(a)) * r)
+	return pts
+
+
+## Letra do blip de uma loja ("" para nome desconhecido: sem letra, o mapa
+## desenha so o quadradinho na cor da placa).
+static func shop_mark(name: String) -> String:
+	if not SHOP_MARKS.has(name):
+		return ""
+	return String((SHOP_MARKS[name] as Array)[0])
+
+
+## Cor do blip da loja: a MESMA cor da placa pintada na fachada na rua.
+static func shop_tint(name: String) -> Color:
+	if not SHOP_MARKS.has(name):
+		return Color(0.62, 0.62, 0.66)
+	return (SHOP_MARKS[name] as Array)[1] as Color
+
+
 # --- Desenho ------------------------------------------------------------------
 
 func _draw() -> void:
@@ -144,6 +203,8 @@ func _draw() -> void:
 	_disc(Ipanema.BEACH_Z - p.z, r, yaw, sc, SAND_COL)
 	_disc(-p.z, r, yaw, sc, SEA_COL)
 	_draw_roads(p, yaw, r, sc)
+	_draw_shops(p, yaw, sc, r)
+	_draw_places(p, yaw, sc, r)
 	_draw_blips(p, yaw, sc, r)
 	_draw_player_arrow(r)
 	_draw_north(yaw, r)
@@ -182,6 +243,109 @@ func _draw_roads(p: Vector3, yaw: float, r: float, sc: float) -> void:
 					ROAD_COL, maxf(1.0, 2.0 * _ui))
 
 
+## Estrela de 5 pontas (poligono fechado): o simbolo da delegacia no mapa.
+## Puro e testado (todo ponto dentro do raio externo).
+static func star_points(c: Vector2, outer: float, inner: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in 10:
+		var r := outer if (i % 2) == 0 else inner
+		var a := -PI * 0.5 + PI * float(i) / 5.0
+		pts.append(c + Vector2(cos(a), sin(a)) * r)
+	return pts
+
+
+## Lojas do bairro no mapa (B-84): quadradinho na cor da placa com a letra do
+## tipo. So entram as lojas DENTRO do alcance do mapa — nada de letra presa na
+## borda, porque com vinte lojas o circulo viraria uma roda de letras. Longe, o
+## blip vira um ponto colorido (sem texto). A loja mais proxima ganha anel.
+func _draw_shops(p: Vector3, yaw: float, sc: float, r: float) -> void:
+	if shops.is_empty():
+		return
+	var sz := 6.4 * _ui
+	var best := -1
+	var best_d := MAP_METERS
+	for i in shops.size():
+		var d: Dictionary = shops[i]
+		if not d.has("stand"):
+			continue
+		var o: Vector3 = d["stand"]
+		var dist := Vector2(o.x - p.x, o.z - p.z).length()
+		if dist > MAP_METERS:
+			continue
+		if dist < best_d:
+			best_d = dist
+			best = i
+	for i in shops.size():
+		var d2: Dictionary = shops[i]
+		if not d2.has("stand"):
+			continue
+		var o2: Vector3 = d2["stand"]
+		var delta := Vector2(o2.x - p.x, o2.z - p.z)
+		var dist2 := delta.length()
+		if dist2 > MAP_METERS:
+			continue
+		var col := shop_tint(String(d2.get("name", "")))
+		var c := _center + project(delta, yaw, sc)
+		if dist2 > MAP_METERS * 0.55:
+			# Longe: so o ponto (a letra a 100 m nao se le e custa texto).
+			draw_circle(c, sz * 0.78, Color(0.03, 0.04, 0.05, 0.60))
+			draw_circle(c, sz * 0.54, col)
+			continue
+		_mark_box(c, sz, col, shop_mark(String(d2.get("name", ""))), i == best)
+
+
+## Hospital e delegacia no mapa: os dois lugares para onde o jogo devolve o
+## jogador depois de WASTED/BUSTED. Sao marcos fixos do bairro, entao ficam
+## presos na borda quando estao longe (como o marcador de missao).
+func _draw_places(p: Vector3, yaw: float, sc: float, r: float) -> void:
+	_place_mark(p, yaw, sc, r, "hospital")
+	_place_mark(p, yaw, sc, r, "delegacia")
+
+
+func _place_mark(p: Vector3, yaw: float, sc: float, r: float, key: String) -> void:
+	var o := Ipanema.place(key)
+	if o == Vector3.ZERO:
+		return
+	var delta := Vector2(o.x - p.x, o.z - p.z)
+	if delta.length() < 1.0:
+		return
+	var m := project(delta, yaw, sc)
+	if m.length() > r * 0.92:
+		m = m.normalized() * r * 0.92
+	var c := _center + m
+	var h := 6.4 * _ui
+	if key == "hospital":
+		_mark_box(c, h, HEALTH_COL, "", false)
+		var k := h * 0.60
+		draw_rect(Rect2(c + Vector2(-k * 0.30, -k), Vector2(k * 0.60, k * 2.0)),
+				HEALTH_CROSS)
+		draw_rect(Rect2(c + Vector2(-k, -k * 0.30), Vector2(k * 2.0, k * 0.60)),
+				HEALTH_CROSS)
+		return
+	_mark_box(c, h, DELEGACIA_COL, "", false)
+	var star := star_points(c, h * 0.78, h * 0.34)
+	draw_colored_polygon(star, Color(0.96, 0.97, 1.00))
+
+
+## Blip de loja/lugar: quadradinho de cantos redondos com halo escuro (le contra
+## a areia clara e contra o asfalto), a letra do tipo por cima e, na loja mais
+## proxima, um anel branco — o mesmo idioma do alvo da missao.
+func _mark_box(c: Vector2, h: float, col: Color, letter: String, ring: bool) -> void:
+	var halo := rounded_square(c, h + 1.7 * _ui, (h + 1.7 * _ui) * 0.44)
+	draw_colored_polygon(halo, Color(0.03, 0.04, 0.05, 0.62))
+	if ring:
+		var outer := rounded_square(c, h + 2.7 * _ui, (h + 2.7 * _ui) * 0.44)
+		outer.append(outer[0])
+		draw_polyline(outer, Color(1, 1, 1, 0.90), maxf(1.0, 1.2 * _ui))
+	draw_colored_polygon(rounded_square(c, h, h * 0.44), col)
+	if _font == null or letter.is_empty():
+		return
+	var size := int(maxf(7.0, h * 1.50))
+	var w := _font.get_string_size(letter, HORIZONTAL_ALIGNMENT_CENTER, -1, size).x
+	draw_string(_font, c + Vector2(-w * 0.5, float(size) * 0.36), letter,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0.05, 0.05, 0.06, 0.95))
+
+
 func _draw_blips(p: Vector3, yaw: float, sc: float, r: float) -> void:
 	if runner != null and bool(runner.get("has_target")):
 		var t: Vector3 = runner.get("target_pos")
@@ -199,6 +363,20 @@ func _draw_blips(p: Vector3, yaw: float, sc: float, r: float) -> void:
 			var col := COP_COL
 			col.a = blink
 			_blip(Vector2(o.x - p.x, o.z - p.z), yaw, sc, r, col, 4.5 * _ui, false)
+	# Seu carro no mapa quando voce esta a pe (B-84): e assim que se acha o
+	# carro deixado na rua. Dirigindo, o foco JA e o carro (blip no centro nao
+	# diria nada).
+	if car != null and not bool(car.get("occupied")):
+		var o2: Vector3 = car.global_position
+		var d2 := Vector2(o2.x - p.x, o2.z - p.z)
+		if d2.length() > 2.0:
+			var m2 := project(d2, yaw, sc)
+			if m2.length() > r * 0.92:
+				m2 = m2.normalized() * r * 0.92
+			var c2 := _center + m2
+			var halo := rounded_square(c2, 6.6 * _ui, 2.9 * _ui)
+			draw_colored_polygon(halo, Color(0.03, 0.04, 0.05, 0.62))
+			draw_colored_polygon(rounded_square(c2, 4.6 * _ui, 2.0 * _ui), CAR_COL)
 
 
 ## Marcador: losango no lugar certo ou preso na borda quando esta longe.

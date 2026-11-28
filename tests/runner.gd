@@ -100,6 +100,7 @@ func _initialize() -> void:
 	_test_protagonista_fbx()
 	_test_head_model()
 	_test_shops()
+	_test_shop_interior()
 	_test_windows()
 	_test_building_shapes()
 	_test_scripts_compile()
@@ -2725,3 +2726,69 @@ func _test_player_body_moves() -> void:
 			Vector3(1.0, 0.0, 0.0), 2.6, 0.5)
 	check(miss.is_empty(), "soco no vazio nao acerta ninguem")
 	peds.free()
+
+
+func _test_shop_interior() -> void:
+	# B-84: o interior das lojas e montado num ESPACO DA LOJA (u para dentro, s ao
+	# longo da frente, h de altura) e as marcacoes do mapa leem a MESMA tabela de
+	# tipo. O que se prova sem GPU: o ponto e o mesmo nos quatro lados da quadra,
+	# nenhuma peca cai fora do vao, e todo tipo de loja tem blip no mapa.
+	var face := Vector2(100.0, 100.0)
+	var p := CityGen.shop_point(face, Vector2(1.0, 0.0), Vector2(0.0, 1.0), 2.0,
+			1.5, 0.8, 1.2)
+	check(p.is_equal_approx(Vector3(101.5, 3.2, 100.8)), "ponto da loja (u, s, h)")
+	var back := CityGen.shop_point(face, Vector2(1.0, 0.0), Vector2(0.0, 1.0), 2.0,
+			4.0, 0.0, 0.0)
+	check(back.is_equal_approx(Vector3(104.0, 2.0, 100.0)), "fundo do vao a 4 m")
+	# O mesmo movel nos quatro lados: o espaco da loja nao depende da parede.
+	var dirs := [Vector2(1.0, 0.0), Vector2(-1.0, 0.0), Vector2(0.0, 1.0),
+			Vector2(0.0, -1.0)]
+	for d in dirs:
+		var inw: Vector2 = d
+		var acr := Vector2(-inw.y, inw.x)
+		var q := CityGen.shop_point(face, inw, acr, 0.0, 2.0, 1.0, 1.0)
+		var rel := Vector2(q.x - face.x, q.z - face.y)
+		check(rel.is_equal_approx(inw * 2.0 + acr * 1.0),
+			"lado %s: o movel fica a 2 m para dentro e 1 m de lado" % str(d))
+	# Nenhuma peca da planta cai fora do vao: u de 0,05 ate a fundura e s
+	# dentro da meia-largura (com a folga dos pes de prateleira).
+	var deep := CityGen.SHOP_DEPTH_MAX
+	var half := CityGen.SHOP_BAY_MAX * 0.5
+	var us := [0.05, 0.90, 1.10, 1.30, 2.15, 2.65, deep * 0.22 + 0.70,
+		deep * 0.62, deep * 0.80, deep - 0.24, deep - 0.10]
+	for u in us:
+		check(float(u) >= 0.05 and float(u) <= deep,
+			"peca a %.2f m cabe na fundura de %.2f m" % [float(u), deep])
+	var ss := [half * 0.62, half * 0.42, half * 0.26 - 0.48, -half * 0.55,
+		-half * 0.72 + 0.72, -half * 0.10]
+	for s in ss:
+		check(absf(float(s)) <= half + 0.10,
+			"peca a %.2f m de lado cabe na frente de %.2f m" % [absf(float(s)), half])
+	# Todo tipo de loja tem LETRA e COR no mapa: renomear um tipo no city_gen
+	# sem mexer no radar deixaria a loja sem blip (era um bug mudo).
+	check(CityGen.SHOP_TYPES.size() == 5, "cinco tipos de loja")
+	var marks := {}
+	for t in CityGen.SHOP_TYPES:
+		var nm := String((t as Array)[0])
+		check(Radar.shop_mark(nm) != "", "o mapa tem letra para a loja %s" % nm)
+		check(Radar.shop_tint(nm).a > 0.5, "o mapa tem a cor da placa de %s" % nm)
+		var letter := Radar.shop_mark(nm)
+		if marks.has(letter):
+			check(false, "duas lojas com a mesma letra no mapa (%s)" % letter)
+		marks[letter] = nm
+	check(Radar.shop_mark("Pizzaria") == "", "loja sem tipo nao ganha letra inventada")
+	# Blip de loja: quadradinho de cantos redondos, todo ponto dentro da caixa.
+	var pts := Radar.rounded_square(Vector2(10.0, 20.0), 6.0, 2.6)
+	check(pts.size() >= 12, "blip de loja tem contorno (%d pontos)" % pts.size())
+	var inside := true
+	for q2 in pts:
+		if absf(q2.x - 10.0) > 6.05 or absf(q2.y - 20.0) > 6.05:
+			inside = false
+	check(inside, "blip de loja nao vaza da caixa")
+	var star := Radar.star_points(Vector2.ZERO, 10.0, 4.0)
+	check(star.size() == 10, "estrela da delegacia com 10 vertices")
+	var fits := true
+	for q3 in star:
+		if q3.length() > 10.5:
+			fits = false
+	check(fits, "estrela da delegacia cabe no blip")

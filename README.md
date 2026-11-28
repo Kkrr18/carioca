@@ -198,13 +198,25 @@ de acreditar em qualquer coisa aqui.
   defasado; os carros param na linha de retenção e atravessam no verde. A
   cidade inteira de semáforos custa 2 desenhos por quadro.
 - Lojas com interior: prédios baixos virados para a calçada ganham uma loja no
-  térreo — o vão entra até 4,5 m para dentro do prédio, com piso, forro, paredes,
-  balcão, prateleira, produtos e uma placa colorida (padaria, farmácia, bar,
-  loja, mercado). Os colisores deixam o vão aberto, então **você entra andando**
-  e não atravessa parede. Dentro de uma loja há **balconista** (NPC parado atrás
-  do balcão, olhando para a rua) e, ao entrar, o HUD diz o **nome do comércio**.
-  Custo: geometria no mesmo desenho do setor (nenhuma chamada nova), e a loja só
-  existe no LOD detalhado — de longe o prédio fica fechado.
+  térreo — o vão entra até 4,5 m para dentro do prédio e **você entra andando**
+  e não atravessa parede. O interior é um comércio de bairro montado peça por
+  peça (B-84): piso de cerâmica xadrez, rodapé, forro com **dois painéis de luz**
+  que acendem à noite (pelo material das janelas), prateleira de três tábuas com
+  produtos, balcão com tampo de pedra, caixa registradora, frente na cor da
+  loja, tapete, planta, quadro e porta dos fundos — mais o **mobiliário do tipo**:
+  vitrine de padaria, **cruz verde** de farmácia na fachada, mesas e banquetas
+  de bar, manequins e arara de loja de roupa, gôndolas e freezer de mercado.
+  Dentro de uma loja há **balconista** (NPC parado atrás do balcão, olhando para
+  a rua) e, ao entrar, o HUD diz o **nome do comércio**. Custo: geometria no
+  mesmo desenho do setor (nenhuma chamada nova), e a loja só existe no LOD
+  detalhado — de longe o prédio fica fechado.
+- **Marcações no mapa** (B-84): o radar circular marca as lojas do bairro com a
+  **letra do tipo** (P padaria, F farmácia, B bar, L loja, M mercado) na cor da
+  placa — a mesma pintada na fachada. Marca também o **hospital** (cruz) e a
+  **delegacia** (estrela azul), os dois pontos para onde o jogo devolve você
+  depois de WASTED/BUSTED, e o **seu carro** quando está a pé. A loja mais
+  próxima ganha um anel branco; longe, o blip vira ponto (sem letra) e loja fora
+  do alcance do mapa não aparece — nada de letra presa na borda.
 - Calçada com meio-fio: o miolo da quadra fica 15 cm acima da rua, e o chão de
   quem anda acompanha (personagem e carro sobem no meio-fio).
 - Texturas no chão: asfalto, calçada, areia e o calçadão de pedra portuguesa

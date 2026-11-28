@@ -113,6 +113,19 @@ const SHOP_TYPES := [
 	["Loja", Color(0.24, 0.44, 0.72)],
 	["Mercado", Color(0.96, 0.54, 0.14)],
 ]
+## Cores do interior detalhado (B-84). Sao poucas de proposito: o interior de
+## uma loja de bairro e madeira, pedra e metal, e o colorido vem dos produtos e
+## da placa do tipo.
+const SHOP_FLOOR_ALT := Color(0.34, 0.29, 0.24)   # 2a cor da ceramica
+const SHOP_STONE := Color(0.72, 0.70, 0.64)        # tampo do balcao
+const SHOP_DARK := Color(0.16, 0.16, 0.17)          # registro, porta, rodape
+const SHOP_GLASS := Color(0.58, 0.74, 0.80)         # vitrine e freezer
+const SHOP_LAMP := Color(1.00, 0.95, 0.82)          # painel de luz do forro
+const SHOP_WOOD := Color(0.46, 0.33, 0.21)          # mesa, banqueta, prateleira
+const SHOP_PLANT := Color(0.18, 0.42, 0.22)         # planta do canto
+const SHOP_CROSS := Color(0.12, 0.62, 0.32)         # cruz da farmacia
+const SHOP_MAT := Color(0.30, 0.26, 0.24)           # tapete da entrada
+const SHOP_METAL_DARK := Color(0.26, 0.27, 0.29)     # pes, arara, gondola
 ## Lado (oeste/leste/sul/norte) -> aresta da planta que fica naquele lado.
 ## A planta de _plan_rect vai em anti-horario: 0 = sul, 1 = leste, 2 = norte,
 ## 3 = oeste.
@@ -608,7 +621,7 @@ static func _lot(gb: GBuf, win: GBuf, bld: TBuf, defs: Array, colliders: Array, 
 		var off := (seg - bw) * 0.5
 		_wall_with_hole(bld, fa, fb, base_y, ground_top, off, bw, ground_y,
 				ground_y + SHOP_H, ground_col)
-		_add_shop(gb, bx, bz, w, d, side, bw, bd, ground_y, shop_kind)
+		_add_shop(gb, win, bx, bz, w, d, side, bw, bd, ground_y, shop_kind)
 		# Publica a loja: onde o balconista fica em pe, onde o jogador entra (e o
 		# que o HUD mostra) e para onde o balconista olha.
 		shops.append(_shop_spot(bx, bz, w, d, side, bw, bd, ground_y, shop_kind))
@@ -838,12 +851,69 @@ static func _shop_spot(bx: float, bz: float, w: float, d: float, side: int,
 	}
 
 
-## Loja aberta para a calcada (B-65): interior com piso, forro, paredes de fundo
-## e laterais (quads simples, so a face de dentro), balcao, prateleira, dois
-## produtos e a PLACA colorida na fachada. Tudo no buffer de cor por vertice:
-## nenhum desenho novo por setor.
-static func _add_shop(gb: GBuf, bx: float, bz: float, w: float, d: float, side: int,
-		bw: float, bd: float, ground_y: float, kind: int) -> void:
+# --- Loja: interior detalhado (B-84) -----------------------------------------
+
+## Ponto no ESPACO DA LOJA: `u` para dentro (a partir da fachada), `s` ao longo
+## da frente e `h` de altura. Toda a planta do interior e escrita nestes tres
+## numeros, entao a MESMA loja serve aos quatro lados da quadra (oeste, leste,
+## sul e norte) sem uma linha diferente por lado. Puro e testado no CI: e isto que
+## garante que nenhum movel cai fora do vao.
+static func shop_point(face: Vector2, inward: Vector2, across: Vector2, y0: float,
+		u: float, s: float, h: float) -> Vector3:
+	var p := face + inward * u + across * s
+	return Vector3(p.x, y0 + h, p.y)
+
+
+## Caixa no espaco da loja: centro em (u, s, h) e tamanho em (du, ds, dh).
+static func shop_box(gb: GBuf, face: Vector2, inward: Vector2, across: Vector2,
+		y0: float, u: float, s: float, h: float,
+		du: float, ds: float, dh: float, col: Color) -> void:
+	var c := shop_point(face, inward, across, y0, u, s, h)
+	# A cidade e alinhada aos eixos: com `inward` em x, `du` corre em x e `ds`
+	# em z; com `inward` em z, e o contrario.
+	var size := Vector3(du, dh, ds) if absf(inward.x) > 0.5 else Vector3(ds, dh, du)
+	_add_box(gb, c, size, col)
+
+
+## Retangulo DEITADO no espaco da loja (piso, tapete, tampo, painel de luz).
+## `down` vira a face para baixo (forro e luminaria).
+static func shop_flat(gb: GBuf, face: Vector2, inward: Vector2, across: Vector2,
+		y0: float, u0: float, s0: float, u1: float, s1: float, h: float,
+		col: Color, down: bool = false) -> void:
+	var a := shop_point(face, inward, across, y0, u0, s0, h)
+	var b := shop_point(face, inward, across, y0, u1, s0, h)
+	var c := shop_point(face, inward, across, y0, u1, s1, h)
+	var d := shop_point(face, inward, across, y0, u0, s1, h)
+	gb.normal(Vector3.DOWN if down else Vector3.UP)
+	if down:
+		_add_quad(gb, d, c, b, a, col)
+	else:
+		_add_quad(gb, a, b, c, d, col)
+
+
+## Retangulo EM PE no espaco da loja, entre as alturas `h0` e `h1`, com a face
+## olhando para `want` (o `_quad_out` corrige o sentido do desenho).
+static func shop_wall(gb: GBuf, face: Vector2, inward: Vector2, across: Vector2,
+		y0: float, u0: float, s0: float, u1: float, s1: float,
+		h0: float, h1: float, col: Color, want: Vector3) -> void:
+	var a := shop_point(face, inward, across, y0, u0, s0, h0)
+	var b := shop_point(face, inward, across, y0, u1, s1, h0)
+	var c := shop_point(face, inward, across, y0, u1, s1, h1)
+	var d := shop_point(face, inward, across, y0, u0, s0, h1)
+	_quad_out(gb, a, b, c, d, col, want)
+
+
+## Loja aberta para a calcada (B-65/B-84): o interior e um comercio de bairro
+## montado peca por peca — piso de ceramica xadrez, rodape, forro com dois
+## paineis de luz (que acendem a noite pelo material das janelas), prateleira de
+## tres tabuas com produtos, balcao com tampo de pedra, caixa registradora e
+## frente na cor da loja, tapete na entrada, planta, quadro, porta dos fundos —
+## mais o MOBILIARIO DO TIPO: vitrine de padaria, cruz de farmacia na fachada,
+## mesas e banquetas de bar, manequins e arara de loja de roupa, gondolas e
+## freezer de mercado. Tudo entra no buffer de cor por vertice do setor, entao a
+## loja inteira NAO custa um desenho novo por quadro.
+static func _add_shop(gb: GBuf, win: GBuf, bx: float, bz: float, w: float, d: float,
+		side: int, bw: float, bd: float, ground_y: float, kind: int) -> void:
 	var face := Vector2.ZERO
 	var inward := Vector2.ZERO
 	match side:
@@ -860,57 +930,240 @@ static func _add_shop(gb: GBuf, bx: float, bz: float, w: float, d: float, side: 
 			face = Vector2(bx, bz + d * 0.5)
 			inward = Vector2(0.0, -1.0)
 	var across := Vector2(-inward.y, inward.x)
-	var nrm_in := Vector3(-inward.x, 0.0, -inward.y)     # normal para DENTRO
+	var nrm_in := Vector3(-inward.x, 0.0, -inward.y)
 	var half := bw * 0.5
 	var deep := bd
 	var y0 := ground_y + 0.02
-	# Forro 3 cm abaixo do pe direito: com predio de 1 andar o teto da loja
-	# encostaria na laje e os dois brigariam por profundidade na tela.
-	var roof := ground_y + SHOP_H - 0.03
-	# Piso e forro: U (para dentro) x V (ao longo da frente) = -cima, entao a
-	# ordem abaixo da a normal para cima (piso) e a invertida da para baixo.
-	var u3 := Vector3(inward.x, 0.0, inward.y)
-	var v3 := Vector3(across.x, 0.0, across.y)
-	var base := face + inward * 0.05 - across * half
-	var p00 := Vector3(base.x, y0, base.y)
-	var p10 := p00 + u3 * (deep - 0.1)
-	var p11 := p10 + v3 * bw
-	var p01 := p00 + v3 * bw
-	gb.normal(Vector3.UP)
-	_add_quad(gb, p00, p10, p11, p01, SHOP_FLOOR)
-	gb.normal(Vector3.DOWN)
-	_add_quad(gb, Vector3(p01.x, roof, p01.z), Vector3(p11.x, roof, p11.z),
-			Vector3(p10.x, roof, p10.z), Vector3(p00.x, roof, p00.z), SHOP_WALL)
-	# Paredes: fundo e as duas laterais (so a face de dentro).
-	var back_a := face + inward * deep + across * half
-	var back_b := face + inward * deep - across * half
-	_wall_quad(gb, back_a, back_b, y0, roof, nrm_in, SHOP_WALL)
-	var l0 := face + inward * 0.05 + across * half
-	var l1 := face + inward * deep + across * half
-	_wall_quad(gb, l0, l1, y0, roof, -Vector3(across.x, 0.0, across.y), SHOP_WALL)
-	var r0 := face + inward * 0.05 - across * half
-	var r1 := face + inward * deep - across * half
-	_wall_quad(gb, r0, r1, y0, roof, Vector3(across.x, 0.0, across.y), SHOP_WALL)
-	# Balcao perto do fundo, prateleira na parede do fundo, dois produtos.
+	var rh := SHOP_H - 0.05       # altura do forro, contada do piso da loja
 	var col: Color = SHOP_TYPES[kind][1]
-	var counter := face + inward * (deep * 0.62)
-	var sx := 0.6 if absf(inward.x) > 0.5 else minf(bw * 0.72, 2.4)
-	var sz := minf(bw * 0.72, 2.4) if absf(inward.x) > 0.5 else 0.6
-	_add_box(gb, Vector3(counter.x, ground_y + 0.50, counter.y), Vector3(sx, 1.0, sz), SHOP_COUNTER)
-	var shelf := face + inward * (deep - 0.25)
-	var shx := 0.35 if absf(inward.x) > 0.5 else bw * 0.7
-	var shz := bw * 0.7 if absf(inward.x) > 0.5 else 0.35
-	_add_box(gb, Vector3(shelf.x, ground_y + 1.05, shelf.y), Vector3(shx, 1.7, shz), SHOP_COUNTER)
+
+	# --- Casca: piso de ceramica xadrez, forro e as tres paredes --------------
+	var nu := 3
+	var ns := 4
+	for i in nu:
+		for j in ns:
+			var u0 := 0.05 + (deep - 0.10) * float(i) / float(nu)
+			var u1 := 0.05 + (deep - 0.10) * float(i + 1) / float(nu)
+			var s0 := -half + bw * float(j) / float(ns)
+			var s1 := -half + bw * float(j + 1) / float(ns)
+			shop_flat(gb, face, inward, across, y0, u0, s0, u1, s1, 0.0,
+					SHOP_FLOOR if (i + j) % 2 == 0 else SHOP_FLOOR_ALT)
+	shop_flat(gb, face, inward, across, y0, 0.05, -half, deep - 0.05, half, rh,
+			SHOP_WALL, true)
+	shop_wall(gb, face, inward, across, y0, deep - 0.05, half, deep - 0.05, -half,
+			0.0, rh, SHOP_WALL, nrm_in)
+	shop_wall(gb, face, inward, across, y0, 0.05, half, deep - 0.05, half,
+			0.0, rh, SHOP_WALL, Vector3(-across.x, 0.0, -across.y))
+	shop_wall(gb, face, inward, across, y0, 0.05, -half, deep - 0.05, -half,
+			0.0, rh, SHOP_WALL, Vector3(across.x, 0.0, across.y))
+	# Rodape nas tres paredes: separa o piso da parede (sem ele a loja parece
+	# uma caixa pintada de uma cor so).
+	shop_box(gb, face, inward, across, y0, deep - 0.10, 0.0, 0.07,
+			0.10, bw - 0.10, 0.14, SHOP_DARK)
+	shop_box(gb, face, inward, across, y0, deep * 0.52, half - 0.04, 0.07,
+			deep - 0.15, 0.09, 0.14, SHOP_DARK)
+	shop_box(gb, face, inward, across, y0, deep * 0.52, -half + 0.04, 0.07,
+			deep - 0.15, 0.09, 0.14, SHOP_DARK)
+	# Tapete na entrada.
+	shop_flat(gb, face, inward, across, y0, 0.15, -bw * 0.30, 1.05, bw * 0.30,
+			0.012, SHOP_MAT)
+	# Porta dos fundos (a saida de servico): painel escuro na parede do fundo.
+	shop_wall(gb, face, inward, across, y0, deep - 0.045, -half * 0.62,
+			deep - 0.045, -half * 0.62 + 0.90, 0.0, 2.05, SHOP_DARK, nrm_in)
+
+	# --- Forro com dois paineis de LUZ (buffer das janelas) -------------------
+	# De dia sao duas luminarias de vidro leitoso; a noite o material das janelas
+	# puxa a emissao de set_window_glow e a loja passa a ser vista da rua como
+	# um comercio aberto. A moldura escura por cima e o corpo da luminaria.
 	for k in 2:
-		var o := face + inward * (deep - 0.35) + across * (half * 0.45 * (1.0 if k == 0 else -1.0))
-		_add_box(gb, Vector3(o.x, ground_y + 1.05, o.y),
-				Vector3(0.3, 0.35, 0.3), col.lerp(Color.WHITE, 0.35))
+		var uc := deep * (0.34 + 0.32 * float(k))
+		var u0 := maxf(0.40, uc - 0.55)
+		var u1 := minf(deep - 0.40, uc + 0.55)
+		var sw := bw * 0.15
+		var hb := rh - 0.05
+		shop_box(gb, face, inward, across, y0, (u0 + u1) * 0.5, 0.0, hb,
+				u1 - u0 + 0.16, sw * 2.0 + 0.16, 0.08, SHOP_DARK)
+		shop_flat(win, face, inward, across, y0, u0, -sw, u1, sw, hb - 0.07,
+				SHOP_LAMP, true)
+
+	# --- Prateleira de tres tabuas, com produtos, na parede do fundo ----------
+	# Fica de um lado: o balconista (em s = 0) precisa do vao livre nas costas.
+	var sh_s := bw * 0.26
+	var sh_w := minf(bw * 0.44, 2.20)
+	var sh_u := deep - 0.24
+	for lv in [0.55, 1.05, 1.55]:
+		shop_box(gb, face, inward, across, y0, sh_u, sh_s, float(lv),
+				0.42, sh_w, 0.05, SHOP_WOOD)
+	for side_k in [-1.0, 1.0]:
+		shop_box(gb, face, inward, across, y0, sh_u, sh_s + sh_w * 0.5 * float(side_k),
+				0.85, 0.45, 0.06, 1.70, SHOP_WOOD.darkened(0.25))
+	for lv2 in 3:
+		for k2 in 3:
+			var ps := sh_s + sh_w * (float(k2) - 1.0) * 0.32
+			var ph := [0.55, 1.05, 1.55][lv2] + 0.17
+			var tone := col if (lv2 + k2) % 2 == 0 else col.lerp(Color.WHITE, 0.45)
+			shop_box(gb, face, inward, across, y0, sh_u, ps, float(ph),
+					0.22, 0.22, 0.30, tone)
+
+	# --- Balcao: corpo, tampo de pedra, frente na cor da loja e registradora --
+	var cu := deep * 0.62
+	var clen := minf(bw * 0.62, 3.00)
+	var cs := -bw * 0.10
+	shop_box(gb, face, inward, across, y0, cu, cs, 0.50, 0.62, clen, 1.00, SHOP_COUNTER)
+	shop_box(gb, face, inward, across, y0, cu, cs, 1.03, 0.74, clen + 0.10, 0.07,
+			SHOP_STONE)
+	shop_box(gb, face, inward, across, y0, cu - 0.31, cs, 0.42, 0.06, clen, 0.72,
+			col.darkened(0.20))
+	var rs := cs + clen * 0.32
+	shop_box(gb, face, inward, across, y0, cu, rs, 1.22, 0.30, 0.36, 0.30, SHOP_DARK)
+	shop_wall(gb, face, inward, across, y0, cu - 0.16, rs - 0.13, cu - 0.16,
+			rs + 0.13, 1.13, 1.30, Color(0.55, 0.88, 0.70), nrm_in)
+	shop_box(gb, face, inward, across, y0, cu, cs - clen * 0.34, 1.10,
+			0.34, 0.28, 0.06, SHOP_STONE)
+
+	# --- Canto: planta, quadro na parede e o mobiliario do tipo ---------------
+	var pu := minf(1.05, deep * 0.30)
+	var ps2 := half - 0.42
+	shop_box(gb, face, inward, across, y0, pu, ps2, 0.22, 0.42, 0.42, 0.44, SHOP_MAT)
+	shop_box(gb, face, inward, across, y0, pu, ps2, 0.62, 0.16, 0.16, 0.36,
+			SHOP_WOOD.darkened(0.35))
+	shop_box(gb, face, inward, across, y0, pu, ps2, 1.02, 0.62, 0.62, 0.52, SHOP_PLANT)
+	shop_wall(gb, face, inward, across, y0, deep * 0.30, half - 0.02,
+			deep * 0.30 + 0.70, half - 0.02, 1.42, 1.98, SHOP_DARK,
+			Vector3(-across.x, 0.0, -across.y))
+	shop_wall(gb, face, inward, across, y0, deep * 0.30 + 0.06, half - 0.03,
+			deep * 0.30 + 0.64, half - 0.03, 1.48, 1.92,
+			col.lerp(Color.WHITE, 0.25), Vector3(-across.x, 0.0, -across.y))
 	# Placa da loja, acima do vao, na cor do tipo (padaria, farmacia, bar...).
-	# A frente escura por fora da a leitura de "placa" em vez de "faixa".
+	# A frente escura por fora da laje da a leitura de "placa" e nao de faixa.
 	var sign := face + inward * 0.06
 	var pgx := 0.14 if absf(inward.x) > 0.5 else bw * 1.02
 	var pgz := bw * 1.02 if absf(inward.x) > 0.5 else 0.14
-	_add_box(gb, Vector3(sign.x, roof + 0.42, sign.y), Vector3(pgx, 0.72, pgz), col)
+	_add_box(gb, Vector3(sign.x, y0 + SHOP_H + 0.37, sign.y),
+			Vector3(pgx, 0.72, pgz), col)
+	_shop_furniture(gb, face, inward, across, y0, half, deep, col, kind)
+
+
+## O mobiliario que faz a loja ser AQUELE comercio (B-84). Cada peca e uma
+## caixa no espaco da loja; nenhuma textura e nenhum desenho novo.
+static func _shop_furniture(gb: GBuf, face: Vector2, inward: Vector2,
+		across: Vector2, y0: float, half: float, deep: float, col: Color,
+		kind: int) -> void:
+	match kind:
+		0:
+			# Padaria: vitrine de paes na frente, do lado esquerdo, com tres
+			# tabuleiros e o vidro por cima — e o que se ve da rua.
+			var vu := minf(1.30, deep * 0.34)
+			var vs := -half * 0.62
+			shop_box(gb, face, inward, across, y0, vu, vs, 0.42, 0.80, 1.20, 0.84,
+					SHOP_STONE.darkened(0.25))
+			for k in 3:
+				shop_box(gb, face, inward, across, y0,
+						vu - 0.20 + 0.20 * float(k), vs, 0.74, 0.22, 0.96, 0.14,
+						Color(0.88, 0.70, 0.38))
+			shop_box(gb, face, inward, across, y0, vu, vs, 0.92, 0.86, 1.24, 0.06,
+					SHOP_GLASS)
+			shop_box(gb, face, inward, across, y0, deep - 0.30, -half * 0.62, 0.62,
+					0.60, 0.70, 1.24, SHOP_METAL_DARK)
+		1:
+			# Farmacia: armario branco na parede lateral e a CRUZ VERDE na
+			# fachada, acima da placa — o marco que se ve de longe na rua.
+			var au := deep * 0.55
+			var as := -half + 0.30
+			shop_box(gb, face, inward, across, y0, au, as, 0.90, 0.55, 1.70, 1.80,
+					Color(0.90, 0.91, 0.92))
+			for k in 4:
+				shop_box(gb, face, inward, across, y0, au, as - 0.55 + 0.37 * float(k),
+						0.90 + 0.45 * float(k % 2), 0.50, 0.28, 0.32,
+						Color(0.30, 0.62, 0.86) if k % 2 == 0 else Color(0.86, 0.34, 0.34))
+			shop_box(gb, face, inward, across, y0, 0.10, 0.0, SHOP_H + 1.30,
+					0.12, 0.16, 0.98, SHOP_CROSS)
+			shop_box(gb, face, inward, across, y0, 0.10, 0.0, SHOP_H + 1.30,
+					0.12, 0.98, 0.16, SHOP_CROSS)
+		2:
+			# Bar: duas mesas com quatro cadeiras no lado esquerdo, banquetas
+			# no balcao e as garrafas na prateleira do fundo.
+			for k in 2:
+				var tu := 1.10 + 1.05 * float(k)
+				var ts := -half * 0.55
+				shop_box(gb, face, inward, across, y0, tu, ts, 0.74, 0.10, 0.10, 0.70,
+						SHOP_METAL_DARK)
+				shop_box(gb, face, inward, across, y0, tu, ts, 0.78, 0.70, 0.70, 0.06,
+						SHOP_WOOD)
+				for c in 4:
+					var dir_s := -1.0 if c < 2 else 1.0
+					var dir_u := -1.0 if (c % 2) == 0 else 1.0
+					var csu := tu + dir_u * 0.62
+					var css := ts + dir_s * 0.62
+					shop_box(gb, face, inward, across, y0, csu, css, 0.44,
+							0.40, 0.40, 0.06, SHOP_WOOD.darkened(0.15))
+					shop_box(gb, face, inward, across, y0, csu, css, 0.70,
+							0.06, 0.40, 0.46, SHOP_WOOD.darkened(0.15))
+			for k2 in 3:
+				var stu := deep * 0.62 - 0.72
+				var sts := -half * 0.10 + (float(k2) - 1.0) * 0.90
+				shop_box(gb, face, inward, across, y0, stu, sts, 0.82,
+						0.34, 0.34, 0.06, SHOP_METAL_DARK)
+				shop_box(gb, face, inward, across, y0, stu, sts, 0.42,
+						0.10, 0.10, 0.72, SHOP_METAL_DARK)
+			for k3 in 5:
+				shop_box(gb, face, inward, across, y0, deep - 0.30,
+						half * 0.26 - 0.48 + 0.24 * float(k3), 1.70,
+						0.12, 0.12, 0.28,
+						Color(0.24, 0.52, 0.30) if k3 % 2 == 0 else Color(0.62, 0.34, 0.16))
+		3:
+			# Loja de roupa: tres manequins na frente e a arara com as pecas.
+			for k in 3:
+				var mu := 0.95 + 0.85 * float(k)
+				var ms := half * 0.30
+				shop_box(gb, face, inward, across, y0, mu, ms, 0.03, 0.44, 0.44, 0.06,
+						SHOP_METAL_DARK)
+				shop_box(gb, face, inward, across, y0, mu, ms, 1.10, 0.30, 0.22, 0.66,
+						Color(0.92, 0.90, 0.86))
+				shop_box(gb, face, inward, across, y0, mu, ms, 1.56, 0.18, 0.18, 0.22,
+						Color(0.90, 0.84, 0.76))
+				shop_box(gb, face, inward, across, y0, mu - 0.13, ms, 1.10,
+						0.04, 0.30, 0.34, col)
+			var ru := deep * 0.42
+			shop_box(gb, face, inward, across, y0, ru, -half * 0.55, 1.52,
+					0.06, 1.50, 0.06, SHOP_METAL_DARK)
+			for side_k in [-1.0, 1.0]:
+				shop_box(gb, face, inward, across, y0, ru,
+						-half * 0.55 + 0.72 * float(side_k), 0.76,
+						0.06, 0.06, 1.52, SHOP_METAL_DARK)
+			for k2 in 4:
+				shop_box(gb, face, inward, across, y0, ru,
+						-half * 0.55 - 0.50 + 0.33 * float(k2), 1.16,
+						0.34, 0.03, 0.62,
+						col.lerp(Color.WHITE, 0.15) if k2 % 2 == 0
+								else Color(0.94, 0.88, 0.70))
+		_:
+			# Mercado: duas gondolas no meio, o freezer e as caixas de bebida.
+			for k in 2:
+				var gu := deep * 0.22 + 0.70 * float(k)
+				var gs := half * 0.42
+				shop_box(gb, face, inward, across, y0, gu, gs, 0.08,
+						0.70, 1.50, 0.14, SHOP_METAL_DARK)
+				shop_box(gb, face, inward, across, y0, gu, gs, 0.55,
+						0.70, 1.50, 0.06, SHOP_STONE)
+				shop_box(gb, face, inward, across, y0, gu, gs, 1.18,
+						0.70, 1.50, 0.06, SHOP_STONE)
+				for k2 in 4:
+					var g2s := gs - 0.56 + 0.37 * float(k2)
+					shop_box(gb, face, inward, across, y0, gu, g2s, 0.68,
+							0.28, 0.28, 0.22,
+							col.lerp(Color.WHITE, 0.35) if k2 % 2 == 0
+									else Color(0.86, 0.32, 0.24))
+					shop_box(gb, face, inward, across, y0, gu, g2s, 1.30,
+							0.26, 0.26, 0.20, Color(0.94, 0.86, 0.60))
+			shop_box(gb, face, inward, across, y0, deep * 0.80, half * 0.62, 0.42,
+					0.70, 1.00, 0.84, Color(0.86, 0.88, 0.90))
+			shop_box(gb, face, inward, across, y0, deep * 0.80, half * 0.62, 0.86,
+					0.66, 0.96, 0.06, SHOP_GLASS)
+			for k3 in 3:
+				shop_box(gb, face, inward, across, y0, 0.90,
+						-half * 0.72 + 0.36 * float(k3), 0.16 + 0.30 * float(k3 % 2),
+						0.34, 0.34, 0.30, Color(0.78, 0.62, 0.30))
 
 
 

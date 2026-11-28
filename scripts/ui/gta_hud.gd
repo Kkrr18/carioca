@@ -27,6 +27,8 @@ var player = null
 var police = null
 var runner = null
 var radar = null
+var _shops: Array = []
+var _car = null
 
 var _ui := 1.0
 var _rmoney: Label
@@ -66,6 +68,24 @@ func setup(p: Node, pol: Node, run: Node) -> void:
 		radar.player = p
 		radar.police = pol
 		radar.runner = run
+		radar.shops = _shops
+		radar.car = _car
+
+
+## Lojas do bairro para o radar (B-84). O main reescreve a lista a cada meio
+## segundo — e nao a cada quadro — com o que o streamer sabe estar carregado.
+func set_shops(list: Array) -> void:
+	_shops = list
+	if radar != null:
+		radar.shops = list
+
+
+## Carro do jogador no radar: blip branco quando voce esta a pe (e assim que se
+## acha o carro deixado na rua).
+func set_car(c: Node) -> void:
+	_car = c
+	if radar != null:
+		radar.car = c
 
 
 ## Foco do mundo para o radar e para o nome da rua: o carro quando dirigindo,
