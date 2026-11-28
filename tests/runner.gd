@@ -2179,13 +2179,21 @@ func _test_shops() -> void:
 		if x0 < 6.9 and x1 > 3.1 and y0 < 3.9 and y1 > 1.1:
 			open = false
 	check(open, "vao da fachada livre (sem parede tapando a porta)")
-	# A loja gera interior de verdade (piso, forro, 3 paredes, balcao, placa).
+	# A loja gera interior de verdade (piso xadrez, forro, 3 paredes, rodape,
+	# balcao com tampo, prateleira com produtos, placa e os paineis de luz que
+	# acendem a noite no buffer das janelas) — B-65/B-84.
 	var gb := CityGen.GBuf.new()
-	CityGen._add_shop(gb, 0.0, 0.0, 12.0, 12.0, 0, 5.0, 4.0, 1.0, 0)
+	var win := CityGen.GBuf.new()
+	CityGen._add_shop(gb, win, 0.0, 0.0, 12.0, 12.0, 0, 5.0, 4.0, 1.0, 0)
 	check(gb.v.size() > 200, "interior da loja gerado (%d vertices)" % gb.v.size())
 	check(gb.v.size() % 3 == 0, "geometria da loja em triangulos")
 	check(gb.n.size() == gb.v.size() and gb.c.size() == gb.v.size(),
 		"loja com 1 normal e 1 cor por vertice")
+	check(win.v.size() > 0 and win.v.size() % 3 == 0,
+		"loja acende a noite (paineis de luz no buffer das janelas)")
+	# O interior e mais rico que a caixa antiga: com ~45 pecas a loja passa de
+	# 1500 vertices (a antiga tinha ~400).
+	check(gb.v.size() > 1200, "interior detalhado de verdade (%d vertices)" % gb.v.size())
 	# B-66: cada loja publica balconista, entrada e nome, e o setor entrega isso
 	# ao streamer (que alimenta o balconista e o aviso do HUD).
 	var spot := CityGen._shop_spot(0.0, 0.0, 12.0, 12.0, 0, 5.0, 4.0, 1.0, 2)

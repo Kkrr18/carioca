@@ -998,11 +998,15 @@ static func _add_shop(gb: GBuf, win: GBuf, bx: float, bz: float, w: float, d: fl
 		shop_box(gb, face, inward, across, y0, sh_u, sh_s + sh_w * 0.5 * float(side_k),
 				0.85, 0.45, 0.06, 1.70, SHOP_WOOD.darkened(0.25))
 	for lv2 in 3:
+		# A altura da tabua vem de um Array sem tipo: a anotacao `: float` e o
+		# que deixa o GDScript inferir o resto (sem ela: "Cannot infer the type
+		# of ph"). Foi este erro que derrubou o jogo inteiro no build web.
+		var shelf_y: float = [0.55, 1.05, 1.55][lv2]
 		for k2 in 3:
 			var ps := sh_s + sh_w * (float(k2) - 1.0) * 0.32
-			var ph := [0.55, 1.05, 1.55][lv2] + 0.17
+			var ph := shelf_y + 0.17
 			var tone := col if (lv2 + k2) % 2 == 0 else col.lerp(Color.WHITE, 0.45)
-			shop_box(gb, face, inward, across, y0, sh_u, ps, float(ph),
+			shop_box(gb, face, inward, across, y0, sh_u, ps, ph,
 					0.22, 0.22, 0.30, tone)
 
 	# --- Balcao: corpo, tampo de pedra, frente na cor da loja e registradora --
