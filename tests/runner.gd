@@ -1899,12 +1899,16 @@ func _test_bone_activities() -> void:
 				kind, "NULO" if a == null else "montado", nt, kc, span, v0, v1, bones.size()])
 	# B-83: as atividades do PROTAGONISTA (soco, mira, pulo, dano e as novas
 	# agachar, esquivar e recarregar) tem de montar clipe e POSAR o corpo — no
-	# arquivo do autor so existem Idle/Walk/Run.
+	# arquivo do autor so existem Idle/Walk/Run. Aqui NAO se mede o movimento
+	# interno do clipe (a mira e uma pose quase parada, e a esquiva e a recarga
+	# COMECAM no repouso de proposito): mede-se a pose no meio, longe do repouso.
 	for kind in BoneAnim.PLAYER_ACTIVITIES:
 		var a: Animation = BoneAnim.build(String(kind), sk0, "Skeleton3D", true)
-		check(a != null and a.get_track_count() > 10 and _anim_span(a) > 0.02,
-			"clipe do protagonista '%s': %s" % [
-				kind, "NULO" if a == null else "%d trilhas" % a.get_track_count()])
+		var top := _pose_top(String(kind), 0.5)
+		check(a != null and a.get_track_count() > 10 and top > 0.2,
+			"clipe do protagonista '%s': %s, %d trilhas, pose %.2f rad" % [
+				kind, "NULO" if a == null else "montado",
+				-1 if a == null else a.get_track_count(), top])
 	for need in ["crouch", "roll", "reload"]:
 		check(BoneAnim.PLAYER_ACTIVITIES.has(need),
 			"'%s' esta na lista do protagonista" % need)
